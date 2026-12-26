@@ -18,6 +18,7 @@ export interface TestDeps {
   mock: MockDocker;
   config: AppConfig;
   dataDir: string;
+  staticDir: string;
   loginCookie: () => Promise<string>;
   cleanup: () => Promise<void>;
 }
@@ -44,6 +45,13 @@ export async function setupTestApp(
   const players = new PlayerService(lifecycle, docker, hub, {
     fetchFn: () => Promise.reject(new Error("no network in tests")),
   });
+  const staticDir = `${dataDir}/static`;
+  await Deno.mkdir(`${staticDir}/assets`, { recursive: true });
+  await Deno.writeTextFile(
+    `${staticDir}/index.html`,
+    "<!doctype html><title>spa</title>",
+  );
+  await Deno.writeTextFile(`${staticDir}/assets/app.js`, "console.log(1)");
   const app = createApp({
     config,
     db,
@@ -52,10 +60,12 @@ export async function setupTestApp(
     hub,
     players,
     docker,
+    staticDir,
   });
 
   return {
     app,
+    staticDir,
     db,
     authService,
     lifecycle,

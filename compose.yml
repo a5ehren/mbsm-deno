@@ -1,0 +1,24 @@
+services:
+  bds-manager:
+    build: .
+    # or use the published image:
+    # image: ghcr.io/<owner>/<repo>:latest
+    ports:
+      - "3001:3001"
+    volumes:
+      # required: the manager drives the Docker engine on the host
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./minecraft-data:/app/minecraft-data
+    environment:
+      # required: UI login password
+      LOGIN_PASSWORD: ${LOGIN_PASSWORD:?set LOGIN_PASSWORD in .env}
+      # optional overrides (see README):
+      # SESSION_SECRET: change-me
+      # HOST: "0.0.0.0"
+      # PORT: "3001"
+      # LOGIN_LOCKOUT_MINUTES: "15"
+      # PUBLIC_IP: 203.0.113.10
+      # TRUST_PROXY: "false"
+      # MAX_UPLOAD_MB: "500"
+      # HOST_DATA_DIR: /path/on/host/to/minecraft-data  # needed for correct bind mounts when running containerized
+    restart: unless-stopped

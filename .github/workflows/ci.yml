@@ -15,6 +15,8 @@ jobs:
           deno-version: 2.x
       - run: deno ci
       - run: deno task check
+      - run: deno task web:check
       - run: deno fmt --check
       - run: deno lint
       - run: deno task test
+      - run: deno task web:build

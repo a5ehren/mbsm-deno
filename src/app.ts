@@ -1,4 +1,6 @@
+import path from "node:path";
 import { Hono } from "hono";
+import { serveStatic } from "@hono/deno";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { AppError } from "./errors.ts";
 import type { AppConfig } from "./config.ts";
@@ -27,6 +29,7 @@ export interface AppDeps {
   hub: RealtimeHub;
   players: PlayerService;
   docker: DockerClient;
+  staticDir?: string;
 }
 
 export function createApp(deps: AppDeps) {
@@ -48,6 +51,23 @@ export function createApp(deps: AppDeps) {
       "/api",
       createStreamRoutes({ hub, lifecycle, players, docker, config }),
     );
+
+  // API misses must always be JSON 404s — never fall through to the SPA.
+  app.all(
+    "/api/*",
+    (c) => c.json({ error: "Not found", code: "NOT_FOUND" }, 404),
+  );
+
+  const staticDir = deps.staticDir ?? path.resolve("web/dist");
+  app.get("/*", serveStatic({ root: staticDir }));
+  app.get("/*", async (c) => {
+    try {
+      const html = await Deno.readTextFile(path.join(staticDir, "index.html"));
+      return c.html(html);
+    } catch {
+      return c.json({ error: "Not found", code: "NOT_FOUND" }, 404);
+    }
+  });
 
   app.notFound((c) => c.json({ error: "Not found", code: "NOT_FOUND" }, 404));
 
