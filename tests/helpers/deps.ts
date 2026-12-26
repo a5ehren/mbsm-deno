@@ -1,0 +1,96 @@
+import { type AppDatabase, openDatabase } from "../../src/db/client.ts";
+import { AuthService } from "../../src/auth/service.ts";
+import { type AppType, createApp } from "../../src/app.ts";
+import { type AppConfig, loadConfig } from "../../src/config.ts";
+import { DockerClient } from "../../src/docker/client.ts";
+import { ServerLifecycleService } from "../../src/docker/lifecycle.ts";
+import { RealtimeHub } from "../../src/realtime/hub.ts";
+import { MockDocker } from "./mock_docker.ts";
+
+export interface TestDeps {
+  app: AppType;
+  db: AppDatabase;
+  authService: AuthService;
+  lifecycle: ServerLifecycleService;
+  hub: RealtimeHub;
+  mock: MockDocker;
+  config: AppConfig;
+  dataDir: string;
+  loginCookie: () => Promise<string>;
+  cleanup: () => Promise<void>;
+}
+
+export async function setupTestApp(
+  configOverrides: Record<string, string> = {},
+): Promise<TestDeps> {
+  const dataDir = await Deno.makeTempDir({ prefix: "mbsm-test-" });
+  const mock = new MockDocker();
+  await mock.start();
+  const config = loadConfig({
+    DATA_DIR: dataDir,
+    LOGIN_PASSWORD: "correct-password",
+    SESSION_SECRET: "test-secret",
+    MAX_LOGIN_ATTEMPTS: "3",
+    DOCKER_HOST: mock.host,
+    ...configOverrides,
+  });
+  const db = openDatabase(":memory:");
+  const authService = new AuthService(db, config);
+  const docker = new DockerClient(config.dockerHost);
+  const hub = new RealtimeHub();
+  const lifecycle = new ServerLifecycleService(config, db, docker, hub);
+  const app = createApp({ config, db, authService, lifecycle, hub });
+
+  return {
+    app,
+    db,
+    authService,
+    lifecycle,
+    hub,
+    mock,
+    config,
+    dataDir,
+    async loginCookie() {
+      const res = await app.request("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "correct-password" }),
+      });
+      const setCookie = res.headers.get("set-cookie") ?? "";
+      await res.text();
+      const match = setCookie.match(/bds_session=([^;]+)/);
+      if (!match) throw new Error("login failed");
+      return `bds_session=${match[1]}`;
+    },
+    async cleanup() {
+      db.close();
+      await mock.close();
+      await Deno.remove(dataDir, { recursive: true }).catch(() => {});
+    },
+  };
+}
+
+export function authed(cookie: string, init: RequestInit = {}): RequestInit {
+  return {
+    ...init,
+    headers: {
+      ...(init.headers as Record<string, string> | undefined),
+      Cookie: cookie,
+    },
+  };
+}
+
+export function jsonReq(
+  cookie: string,
+  body: unknown,
+  init: RequestInit = {},
+): RequestInit {
+  return authed(cookie, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init.headers as Record<string, string> | undefined),
+    },
+    body: JSON.stringify(body),
+  });
+}

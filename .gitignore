@@ -1,0 +1,7 @@
+node_modules/
+web/dist/
+.env
+minecraft-data/
+*.db
+*.db-wal
+*.db-shm
