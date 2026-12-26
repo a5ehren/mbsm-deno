@@ -15,6 +15,8 @@ import type { PlayerService } from "./bedrock/players.ts";
 import { createPlayerRoutes } from "./routes/players.ts";
 import { createFileRoutes } from "./routes/files.ts";
 import { createBackupRoutes } from "./routes/backups.ts";
+import { createAddonRoutes } from "./routes/addons.ts";
+import { createWorldRoutes } from "./routes/worlds.ts";
 import type { RealtimeHub } from "./realtime/hub.ts";
 
 export interface AppDeps {
@@ -39,6 +41,8 @@ export function createApp(deps: AppDeps) {
     .route("/api/servers", createPlayerRoutes(players))
     .route("/api/servers", createFileRoutes(lifecycle, config))
     .route("/api/servers", createBackupRoutes(lifecycle, config, docker, hub))
+    .route("/api/servers", createAddonRoutes(lifecycle, config, hub))
+    .route("/api/servers", createWorldRoutes(lifecycle, docker, hub))
     .route("/api", createSettingsRoutes(lifecycle))
     .route(
       "/api",
