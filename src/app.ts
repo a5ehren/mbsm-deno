@@ -10,7 +10,11 @@ import { createServerRoutes } from "./routes/servers.ts";
 import { createSettingsRoutes } from "./routes/settings.ts";
 import { createStreamRoutes } from "./routes/stream.ts";
 import type { ServerLifecycleService } from "./docker/lifecycle.ts";
-import { DockerApiError } from "./docker/client.ts";
+import { DockerApiError, type DockerClient } from "./docker/client.ts";
+import type { PlayerService } from "./bedrock/players.ts";
+import { createPlayerRoutes } from "./routes/players.ts";
+import { createFileRoutes } from "./routes/files.ts";
+import { createBackupRoutes } from "./routes/backups.ts";
 import type { RealtimeHub } from "./realtime/hub.ts";
 
 export interface AppDeps {
@@ -19,10 +23,12 @@ export interface AppDeps {
   authService: AuthService;
   lifecycle: ServerLifecycleService;
   hub: RealtimeHub;
+  players: PlayerService;
+  docker: DockerClient;
 }
 
 export function createApp(deps: AppDeps) {
-  const { config, authService, lifecycle, hub } = deps;
+  const { config, authService, lifecycle, hub, players, docker } = deps;
 
   const app = new Hono()
     .get("/api/health", (c) => c.json({ status: "ok", version: "0.1.0" }))
@@ -30,8 +36,14 @@ export function createApp(deps: AppDeps) {
     .route("/api/auth", createAuthRoutes(authService, config))
     .use("/api/*", requireAuth(authService))
     .route("/api/servers", createServerRoutes(lifecycle))
+    .route("/api/servers", createPlayerRoutes(players))
+    .route("/api/servers", createFileRoutes(lifecycle, config))
+    .route("/api/servers", createBackupRoutes(lifecycle, config, docker, hub))
     .route("/api", createSettingsRoutes(lifecycle))
-    .route("/api", createStreamRoutes(hub));
+    .route(
+      "/api",
+      createStreamRoutes({ hub, lifecycle, players, docker, config }),
+    );
 
   app.notFound((c) => c.json({ error: "Not found", code: "NOT_FOUND" }, 404));
 

@@ -33,28 +33,32 @@ export function isSecureRequest(c: Context, trustProxy: boolean): boolean {
   return false;
 }
 
+export function isOriginAllowed(c: Context, trustProxy: boolean): boolean {
+  const source = c.req.header("Origin") ?? c.req.header("Referer");
+  if (!source) return true;
+  let sourceHost: string | null = null;
+  try {
+    sourceHost = new URL(source).host;
+  } catch {
+    sourceHost = null;
+  }
+  const host = trustProxy
+    ? (c.req.header("X-Forwarded-Host")?.split(",")[0]?.trim() ??
+      c.req.header("Host"))
+    : c.req.header("Host");
+  return !!sourceHost && !!host && sourceHost === host;
+}
+
 export function csrfOriginCheck(trustProxy: boolean): MiddlewareHandler {
   return async (c, next) => {
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method)) {
-      const source = c.req.header("Origin") ?? c.req.header("Referer");
-      if (source) {
-        let sourceHost: string | null = null;
-        try {
-          sourceHost = new URL(source).host;
-        } catch {
-          sourceHost = null;
-        }
-        const host = trustProxy
-          ? (c.req.header("X-Forwarded-Host")?.split(",")[0]?.trim() ??
-            c.req.header("Host"))
-          : c.req.header("Host");
-        if (!sourceHost || !host || sourceHost !== host) {
-          return c.json({
-            error: "Origin mismatch",
-            code: "CSRF_ORIGIN_MISMATCH",
-          }, 403);
-        }
-      }
+    if (
+      ["POST", "PUT", "PATCH", "DELETE"].includes(c.req.method) &&
+      !isOriginAllowed(c, trustProxy)
+    ) {
+      return c.json({
+        error: "Origin mismatch",
+        code: "CSRF_ORIGIN_MISMATCH",
+      }, 403);
     }
     await next();
   };

@@ -44,6 +44,7 @@ export class MockDocker {
     Set<ReadableStreamDefaultController<Uint8Array>>
   >();
   port = 0;
+  transitions: { id: string; action: string }[] = [];
 
   get host(): string {
     return `tcp://127.0.0.1:${this.port}`;
@@ -361,6 +362,7 @@ export class MockDocker {
         if (container.running) return new Response(null, { status: 304 });
         container.running = true;
         container.status = "running";
+        this.transitions.push({ id: container.id, action: "start" });
         this.emitEvent("start", container.id);
         return new Response(null, { status: 204 });
       }
@@ -369,6 +371,7 @@ export class MockDocker {
         if (!container.running) return new Response(null, { status: 304 });
         container.running = false;
         container.status = "exited";
+        this.transitions.push({ id: container.id, action: "stop" });
         this.emitEvent("die", container.id);
         this.emitEvent("stop", container.id);
         return new Response(null, { status: 204 });
@@ -377,6 +380,7 @@ export class MockDocker {
       if (method === "POST" && seg.length === 3 && seg[2] === "restart") {
         container.running = true;
         container.status = "running";
+        this.transitions.push({ id: container.id, action: "restart" });
         this.emitEvent("start", container.id);
         return new Response(null, { status: 204 });
       }

@@ -123,6 +123,11 @@ export class ServerLifecycleService {
     return path.join(this.config.dataDir, "servers", id);
   }
 
+  getServerDir(id: string): Promise<string> {
+    this.getRow(id);
+    return Promise.resolve(this.serverDir(id));
+  }
+
   private propertiesPath(id: string): string {
     return path.join(this.serverDir(id), "server.properties");
   }
@@ -451,7 +456,7 @@ export class ServerLifecycleService {
   }
 
   renameServer(id: string, name: string): Promise<ServerView> {
-    return this.withServerLock(id, async () => {
+    return this.withServerLock(id, () => {
       this.getRow(id);
       const existing = this.db.raw.prepare(
         "SELECT 1 FROM servers WHERE name = ? AND id != ?",
@@ -471,7 +476,7 @@ export class ServerLifecycleService {
   }
 
   updateVersion(id: string, version: string): Promise<ServerView> {
-    return this.withServerLock(id, async () => {
+    return this.withServerLock(id, () => {
       this.getRow(id);
       this.db.raw.prepare(
         "UPDATE servers SET version = ?, updated_at = ? WHERE id = ?",
@@ -481,7 +486,7 @@ export class ServerLifecycleService {
   }
 
   updateMemory(id: string, memoryMb: number): Promise<ServerView> {
-    return this.withServerLock(id, async () => {
+    return this.withServerLock(id, () => {
       this.getRow(id);
       this.db.raw.prepare(
         "UPDATE servers SET memory_mb = ?, updated_at = ? WHERE id = ?",
@@ -510,7 +515,7 @@ export class ServerLifecycleService {
     id: string,
     transport: "nethernet" | "raknet",
   ): Promise<ServerView> {
-    return this.withServerLock(id, async () => {
+    return this.withServerLock(id, () => {
       this.getRow(id);
       this.db.raw.prepare(
         "UPDATE servers SET transport = ?, updated_at = ? WHERE id = ?",
@@ -524,7 +529,7 @@ export class ServerLifecycleService {
     id: string,
     healthcheck: HealthcheckConfig,
   ): Promise<ServerView> {
-    return this.withServerLock(id, async () => {
+    return this.withServerLock(id, () => {
       this.getRow(id);
       const parsed = HealthcheckConfigSchema.parse(healthcheck);
       this.db.raw.prepare(

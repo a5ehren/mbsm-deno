@@ -6,12 +6,14 @@ import { DockerClient } from "../../src/docker/client.ts";
 import { ServerLifecycleService } from "../../src/docker/lifecycle.ts";
 import { RealtimeHub } from "../../src/realtime/hub.ts";
 import { MockDocker } from "./mock_docker.ts";
+import { PlayerService } from "../../src/bedrock/players.ts";
 
 export interface TestDeps {
   app: AppType;
   db: AppDatabase;
   authService: AuthService;
   lifecycle: ServerLifecycleService;
+  players: PlayerService;
   hub: RealtimeHub;
   mock: MockDocker;
   config: AppConfig;
@@ -39,13 +41,25 @@ export async function setupTestApp(
   const docker = new DockerClient(config.dockerHost);
   const hub = new RealtimeHub();
   const lifecycle = new ServerLifecycleService(config, db, docker, hub);
-  const app = createApp({ config, db, authService, lifecycle, hub });
+  const players = new PlayerService(lifecycle, docker, hub, {
+    fetchFn: () => Promise.reject(new Error("no network in tests")),
+  });
+  const app = createApp({
+    config,
+    db,
+    authService,
+    lifecycle,
+    hub,
+    players,
+    docker,
+  });
 
   return {
     app,
     db,
     authService,
     lifecycle,
+    players,
     hub,
     mock,
     config,

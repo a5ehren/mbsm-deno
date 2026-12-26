@@ -7,6 +7,7 @@ import { DockerClient } from "./docker/client.ts";
 import { ServerLifecycleService } from "./docker/lifecycle.ts";
 import { DockerEventsWatcher } from "./docker/events.ts";
 import { RealtimeHub } from "./realtime/hub.ts";
+import { PlayerService } from "./bedrock/players.ts";
 
 const config = loadConfig();
 await ensureDataDirs(config.dataDir);
@@ -18,7 +19,16 @@ const authService = new AuthService(db, config);
 const docker = new DockerClient(config.dockerHost);
 const hub = new RealtimeHub();
 const lifecycle = new ServerLifecycleService(config, db, docker, hub);
-const app = createApp({ config, db, authService, lifecycle, hub });
+const players = new PlayerService(lifecycle, docker, hub);
+const app = createApp({
+  config,
+  db,
+  authService,
+  lifecycle,
+  hub,
+  players,
+  docker,
+});
 
 try {
   await lifecycle.reconcileContainers();
