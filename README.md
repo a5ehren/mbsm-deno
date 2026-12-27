@@ -7,14 +7,58 @@ worlds, backups, and NetherNet/WireGuard networking.
 
 ## Quick start (Docker Compose)
 
-```bash
-cp .env.example .env   # set LOGIN_PASSWORD
-docker compose up -d --build
-```
+1. **Create `.env`** with at least a dashboard password:
 
-Open http://localhost:3001 and sign in. The compose setup mounts the host Docker
-socket (`/var/run/docker.sock`) and persists everything under
-`./minecraft-data`.
+   ```bash
+   cp .env.example .env
+   ```
+
+   Edit `.env` and set `LOGIN_PASSWORD` (required). Note that `compose.yml` only
+   interpolates `LOGIN_PASSWORD` from `.env` by default — any additional
+   overrides (`SESSION_SECRET`, `PUBLIC_IP`, `HOST_DATA_DIR`, `TRUST_PROXY`,
+   `MAX_UPLOAD_MB`, etc.) must also be uncommented under `environment:` in
+   `compose.yml`. Setting `SESSION_SECRET` is recommended so logins survive
+   container restarts.
+
+   _(The `DATA_DIR` value in `.env.example` is for running Deno directly on the
+   host; inside the container `DATA_DIR` is already set to
+   `/app/minecraft-data`.)_
+
+2. **Check volume mounts in `compose.yml`**:
+
+   - `/var/run/docker.sock:/var/run/docker.sock` — required so the manager can
+     create and control Bedrock containers on the host Docker daemon.
+   - `./minecraft-data:/app/minecraft-data` — persists `manager.db`, `servers/`,
+     `backups/`, and `.tmp/`. To store data elsewhere on the host, change only
+     the **left (host) side**, e.g.
+     `/srv/bds/minecraft-data:/app/minecraft-data`, and keep the container path
+     as `/app/minecraft-data`.
+   - **`HOST_DATA_DIR`**: when starting a Bedrock server, the manager asks the
+     host Docker daemon to bind-mount `<host-data-dir>/servers/<id>` into the
+     new server container. The manager auto-detects the host path from its own
+     `/app/minecraft-data` mount; if auto-detection fails (or you prefer to be
+     explicit), uncomment `HOST_DATA_DIR` in `compose.yml` and set it to the
+     **absolute host path** matching the left side of the volume mount.
+
+3. **(Optional) Bind to a specific LAN IP**:
+
+   By default `compose.yml` publishes `"3001:3001"` on all host interfaces. To
+   bind only to a specific LAN IP (or loopback), change `ports` in `compose.yml`
+   while keeping `HOST` at `0.0.0.0` inside the container (the container
+   healthcheck probes `127.0.0.1:3001/api/health`):
+
+   ```yaml
+   ports:
+     - "192.168.1.50:3001:3001"
+   ```
+
+4. **Start the manager**:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Open `http://localhost:3001` (or `http://<your-lan-ip>:3001`) and sign in.
 
 ## Development
 
