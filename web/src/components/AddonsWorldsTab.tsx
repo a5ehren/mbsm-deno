@@ -53,6 +53,14 @@ export function AddonsWorldsTab(
   const [libraryWorlds, setLibraryWorlds] = useState<LibraryItem[]>([]);
   const [selLibAddon, setSelLibAddon] = useState("");
   const [selLibWorld, setSelLibWorld] = useState("");
+  const [confirmDeleteWorld, setConfirmDeleteWorld] = useState<string | null>(
+    null,
+  );
+  const [confirmDeleteAddon, setConfirmDeleteAddon] = useState<string | null>(
+    null,
+  );
+  const [confirmClearInactive, setConfirmClearInactive] = useState(false);
+  const [deletingWorld, setDeletingWorld] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
@@ -136,13 +144,14 @@ export function AddonsWorldsTab(
   };
 
   const deleteAddon = async (addon: Addon) => {
-    if (!confirm(`Delete addon ${addon.name}?`)) return;
     try {
       await unwrap(
         await api.api.servers[":id"].addons[":addonId"].$delete({
           param: { id: serverId, addonId: addon.id },
         }),
       );
+      setConfirmDeleteAddon(null);
+      toast(`Addon "${addon.name}" deleted`);
       refresh();
     } catch (err) {
       toast((err as Error).message, "error");
@@ -224,18 +233,51 @@ export function AddonsWorldsTab(
     }
   };
 
-  const deleteWorld = async (w: World) => {
-    if (!confirm(`Delete world ${w.displayName} permanently?`)) return;
+  const deleteWorld = async (w: World, force = false) => {
+    setDeletingWorld(w.name);
     try {
-      await unwrap(
-        await api.api.servers[":id"].worlds[":name"].$delete({
-          param: { id: serverId, name: w.name },
-        }),
-      );
+      const res = await api.api.servers[":id"].worlds[":name"].$delete({
+        param: { id: serverId, name: w.name },
+        query: force ? { force: "true" } : {},
+      });
+      const body = await unwrap<{ restarted?: boolean }>(res);
+      if (force) {
+        toast(
+          `Active world deleted${
+            body.restarted ? " — server restarted with a fresh world" : ""
+          }`,
+        );
+      } else {
+        toast(`World "${w.displayName}" deleted`);
+      }
+      setConfirmDeleteWorld(null);
       refresh();
     } catch (err) {
       toast((err as Error).message, "error");
+    } finally {
+      setDeletingWorld(null);
     }
+  };
+
+  const removeInactiveWorlds = async () => {
+    const inactive = worlds.filter((w) => !w.active);
+    let removed = 0;
+    for (const w of inactive) {
+      try {
+        await unwrap(
+          await api.api.servers[":id"].worlds[":name"].$delete({
+            param: { id: serverId, name: w.name },
+            query: {},
+          }),
+        );
+        removed++;
+      } catch (err) {
+        toast((err as Error).message, "error");
+      }
+    }
+    toast(`Removed ${removed} inactive world(s)`);
+    setConfirmClearInactive(false);
+    refresh();
   };
 
   return (
@@ -416,13 +458,37 @@ export function AddonsWorldsTab(
                     }`}
                   />
                 </button>
-                <button
-                  type="button"
-                  class="text-[10px] bg-red-800 hover:bg-red-700 rounded px-1.5 py-0.5"
-                  onClick={() => deleteAddon(a)}
-                >
-                  Del
-                </button>
+                {confirmDeleteAddon === a.id
+                  ? (
+                    <span class="flex items-center gap-1">
+                      <span class="text-[10px] text-red-300">
+                        Delete addon?
+                      </span>
+                      <button
+                        type="button"
+                        class="text-[10px] bg-red-700 hover:bg-red-600 rounded px-1.5 py-0.5"
+                        onClick={() => deleteAddon(a)}
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        class="text-[10px] bg-gray-700 hover:bg-gray-600 rounded px-1.5 py-0.5"
+                        onClick={() => setConfirmDeleteAddon(null)}
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  )
+                  : (
+                    <button
+                      type="button"
+                      class="text-xs bg-red-800 hover:bg-red-700 rounded px-2 py-0.5"
+                      onClick={() => setConfirmDeleteAddon(a.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
               </div>
             ))}
             {addons.length === 0 && (
@@ -435,7 +501,39 @@ export function AddonsWorldsTab(
 
         {/* WORLDS */}
         <div>
-          <h3 class="font-semibold mb-2">Worlds</h3>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="font-semibold">Worlds</h3>
+            {worlds.filter((w) => !w.active).length >= 2 && (
+              confirmClearInactive
+                ? (
+                  <span class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="text-[10px] bg-red-700 hover:bg-red-600 rounded px-1.5 py-0.5"
+                      onClick={removeInactiveWorlds}
+                    >
+                      Confirm remove all inactive
+                    </button>
+                    <button
+                      type="button"
+                      class="text-[10px] bg-gray-700 hover:bg-gray-600 rounded px-1.5 py-0.5"
+                      onClick={() => setConfirmClearInactive(false)}
+                    >
+                      Cancel
+                    </button>
+                  </span>
+                )
+                : (
+                  <button
+                    type="button"
+                    class="text-[10px] bg-red-900/80 hover:bg-red-700 text-red-100 rounded px-2 py-0.5"
+                    onClick={() => setConfirmClearInactive(true)}
+                  >
+                    Remove {worlds.filter((w) => !w.active).length} inactive
+                  </button>
+                )
+            )}
+          </div>
 
           {libraryWorlds.length > 0 && (
             <div class="flex items-center gap-1.5 mb-3">
@@ -480,62 +578,128 @@ export function AddonsWorldsTab(
             {worlds.map((w) => (
               <div
                 key={w.name}
-                class="bg-gray-900 border border-gray-800 rounded p-3 flex items-center gap-3"
+                class="bg-gray-900 border border-gray-800 rounded p-3 flex flex-col gap-2"
               >
-                <div class="flex-1 min-w-0">
-                  <div class="text-sm font-medium flex items-center gap-2">
-                    {w.displayName}
-                    {w.active && (
-                      <span class="text-[10px] bg-emerald-900 text-emerald-300 px-1.5 py-0.5 rounded">
-                        active
-                      </span>
-                    )}
+                <div class="flex items-center gap-3">
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-medium flex items-center gap-2">
+                      {w.displayName}
+                      {w.active && (
+                        <span class="text-[10px] bg-emerald-900 text-emerald-300 px-1.5 py-0.5 rounded">
+                          active
+                        </span>
+                      )}
+                    </div>
+                    <div class="text-xs text-gray-500">
+                      {w.name} · {fmtSize(w.sizeBytes)}
+                    </div>
                   </div>
-                  <div class="text-xs text-gray-500">
-                    {w.name} · {fmtSize(w.sizeBytes)}
-                  </div>
-                </div>
-                {!w.active && (
+                  {!w.active && (
+                    <button
+                      type="button"
+                      class="text-[10px] bg-emerald-800 hover:bg-emerald-700 rounded px-1.5 py-0.5"
+                      onClick={() => enableWorld(w)}
+                    >
+                      Switch{serverStatus === "running" ? " (restarts)" : ""}
+                    </button>
+                  )}
+                  <a
+                    href={`/api/servers/${serverId}/worlds/${
+                      encodeURIComponent(w.name)
+                    }/download`}
+                    class="text-[10px] bg-gray-700 hover:bg-gray-600 rounded px-1.5 py-0.5"
+                    title="Download as .mcworld"
+                  >
+                    DL
+                  </a>
                   <button
                     type="button"
-                    class="text-[10px] bg-emerald-800 hover:bg-emerald-700 rounded px-1.5 py-0.5"
-                    onClick={() => enableWorld(w)}
+                    class="text-[10px] bg-blue-800 hover:bg-blue-700 rounded px-1.5 py-0.5"
+                    title="Save a copy of this world into the global library"
+                    onClick={() => saveToLibrary(w)}
                   >
-                    Switch{serverStatus === "running" ? " (restarts)" : ""}
+                    <FieldLabel
+                      asSpan
+                      label="Save to Library"
+                      hint="Zips this world into a reusable .mcworld in the global Packs & Worlds library, so you can deploy it to other servers or use it as a starting world for new servers."
+                    />
                   </button>
+                  <button
+                    type="button"
+                    class="text-xs bg-red-800 hover:bg-red-700 rounded px-2 py-0.5"
+                    title={w.active
+                      ? "Delete & reset the active world"
+                      : "Delete world"}
+                    onClick={() =>
+                      setConfirmDeleteWorld(
+                        confirmDeleteWorld === w.name ? null : w.name,
+                      )}
+                  >
+                    Delete
+                  </button>
+                </div>
+                {confirmDeleteWorld === w.name && (
+                  w.active
+                    ? (
+                      <div class="flex flex-col gap-1.5 bg-red-950/40 border border-red-900 rounded px-2.5 py-2">
+                        <span class="text-xs text-red-200">
+                          This is the active world. Removing it will stop the
+                          server (if running), delete worlds/{w.name}, and
+                          generate a fresh world on next start.
+                        </span>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            class="text-[10px] bg-blue-800 hover:bg-blue-700 rounded px-1.5 py-0.5"
+                            onClick={() => saveToLibrary(w)}
+                          >
+                            Save to Library first
+                          </button>
+                          <button
+                            type="button"
+                            class="text-[10px] bg-red-700 hover:bg-red-600 rounded px-1.5 py-0.5 disabled:opacity-50"
+                            disabled={deletingWorld === w.name}
+                            onClick={() => deleteWorld(w, true)}
+                          >
+                            {deletingWorld === w.name
+                              ? "Deleting…"
+                              : "Delete & Reset World"}
+                          </button>
+                          <button
+                            type="button"
+                            class="text-[10px] bg-gray-700 hover:bg-gray-600 rounded px-1.5 py-0.5"
+                            onClick={() => setConfirmDeleteWorld(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )
+                    : (
+                      <div class="flex items-center gap-1.5 bg-gray-800/60 border border-gray-700 rounded px-2.5 py-1.5 flex-wrap">
+                        <span class="text-xs text-gray-300">
+                          Delete world "{w.displayName}" permanently?
+                        </span>
+                        <button
+                          type="button"
+                          class="text-[10px] bg-red-700 hover:bg-red-600 rounded px-1.5 py-0.5 disabled:opacity-50"
+                          disabled={deletingWorld === w.name}
+                          onClick={() => deleteWorld(w)}
+                        >
+                          {deletingWorld === w.name
+                            ? "Deleting…"
+                            : "Confirm Delete"}
+                        </button>
+                        <button
+                          type="button"
+                          class="text-[10px] bg-gray-700 hover:bg-gray-600 rounded px-1.5 py-0.5"
+                          onClick={() => setConfirmDeleteWorld(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )
                 )}
-                <a
-                  href={`/api/servers/${serverId}/worlds/${
-                    encodeURIComponent(w.name)
-                  }/download`}
-                  class="text-[10px] bg-gray-700 hover:bg-gray-600 rounded px-1.5 py-0.5"
-                  title="Download as .mcworld"
-                >
-                  DL
-                </a>
-                <button
-                  type="button"
-                  class="text-[10px] bg-blue-800 hover:bg-blue-700 rounded px-1.5 py-0.5"
-                  title="Save a copy of this world into the global library"
-                  onClick={() => saveToLibrary(w)}
-                >
-                  <FieldLabel
-                    asSpan
-                    label="Save to Library"
-                    hint="Zips this world into a reusable .mcworld in the global Packs & Worlds library, so you can deploy it to other servers or use it as a starting world for new servers."
-                  />
-                </button>
-                <button
-                  type="button"
-                  class="text-[10px] bg-red-800 hover:bg-red-700 rounded px-1.5 py-0.5 disabled:opacity-40"
-                  disabled={w.active}
-                  title={w.active
-                    ? "Cannot delete the active world"
-                    : "Delete world"}
-                  onClick={() => deleteWorld(w)}
-                >
-                  Del
-                </button>
               </div>
             ))}
             {worlds.length === 0 && (

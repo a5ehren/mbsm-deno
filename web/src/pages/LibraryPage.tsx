@@ -60,6 +60,9 @@ export function LibraryPage() {
   const [deployResults, setDeployResults] = useState<
     Record<string, DeployResult[]>
   >({});
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(
+    null,
+  );
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
@@ -135,7 +138,6 @@ export function LibraryPage() {
   };
 
   const deleteItem = async (item: LibraryItem) => {
-    if (!confirm(`Delete ${item.name} from the library?`)) return;
     try {
       await unwrap(
         await api.api.library[":id"].$delete({ param: { id: item.id } }),
@@ -393,13 +395,34 @@ export function LibraryPage() {
                 >
                   Download
                 </a>
-                <button
-                  type="button"
-                  class="text-xs bg-red-800 hover:bg-red-700 rounded px-2 py-1 ml-auto"
-                  onClick={() => deleteItem(item)}
-                >
-                  Delete
-                </button>
+                {confirmDeleteId === item.id
+                  ? (
+                    <span class="flex items-center gap-1 ml-auto">
+                      <button
+                        type="button"
+                        class="text-xs bg-red-700 hover:bg-red-600 rounded px-2 py-1"
+                        onClick={() => deleteItem(item)}
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        class="text-xs bg-gray-700 hover:bg-gray-600 rounded px-2 py-1"
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  )
+                  : (
+                    <button
+                      type="button"
+                      class="text-xs bg-red-800 hover:bg-red-700 rounded px-2 py-1 ml-auto"
+                      onClick={() => setConfirmDeleteId(item.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
               </div>
 
               {manageItem === item.id && (
@@ -480,13 +503,34 @@ export function LibraryPage() {
                 >
                   Download .mcworld
                 </a>
-                <button
-                  type="button"
-                  class="text-xs bg-red-800 hover:bg-red-700 rounded px-2 py-1 ml-auto"
-                  onClick={() => deleteItem(item)}
-                >
-                  Delete
-                </button>
+                {confirmDeleteId === item.id
+                  ? (
+                    <span class="flex items-center gap-1 ml-auto">
+                      <button
+                        type="button"
+                        class="text-xs bg-red-700 hover:bg-red-600 rounded px-2 py-1"
+                        onClick={() => deleteItem(item)}
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        class="text-xs bg-gray-700 hover:bg-gray-600 rounded px-2 py-1"
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  )
+                  : (
+                    <button
+                      type="button"
+                      class="text-xs bg-red-800 hover:bg-red-700 rounded px-2 py-1 ml-auto"
+                      onClick={() => setConfirmDeleteId(item.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
               </div>
 
               {manageItem === item.id && (

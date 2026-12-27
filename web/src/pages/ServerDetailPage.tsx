@@ -7,6 +7,8 @@ import { AddonsWorldsTab } from "../components/AddonsWorldsTab.tsx";
 import { BackupsTab } from "../components/BackupsTab.tsx";
 import { ConfigTab } from "../components/ConfigTab.tsx";
 import { AllowListTab } from "../components/AllowListTab.tsx";
+import { DeleteServerModal } from "../components/DeleteServerModal.tsx";
+import { useToast } from "../components/Layout.tsx";
 
 interface ServerView {
   id: string;
@@ -30,8 +32,20 @@ const TABS = [
 ] as const;
 
 export function ServerDetailPage({ serverId }: { serverId: string }) {
+  const toast = useToast();
+  const serverAction = async (act: "start" | "stop" | "restart") => {
+    try {
+      await unwrap(
+        await api.api.servers[":id"][act].$post({ param: { id: serverId } }),
+      );
+      refresh();
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
   const [server, setServer] = useState<ServerView | null>(null);
   const [tab, setTab] = useState<(typeof TABS)[number]>("Console");
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [notFound, setNotFound] = useState(false);
 
   const refresh = async () => {
@@ -107,6 +121,42 @@ export function ServerDetailPage({ serverId }: { serverId: string }) {
             {server.health}
           </span>
         )}
+        <div class="ml-auto flex gap-2">
+          {server.status !== "running" && (
+            <button
+              type="button"
+              class="bg-emerald-700 hover:bg-emerald-600 rounded px-2.5 py-1 text-xs"
+              onClick={() => serverAction("start")}
+            >
+              Start
+            </button>
+          )}
+          {server.status === "running" && (
+            <>
+              <button
+                type="button"
+                class="bg-yellow-700 hover:bg-yellow-600 rounded px-2.5 py-1 text-xs"
+                onClick={() => serverAction("restart")}
+              >
+                Restart
+              </button>
+              <button
+                type="button"
+                class="bg-red-800 hover:bg-red-700 rounded px-2.5 py-1 text-xs"
+                onClick={() => serverAction("stop")}
+              >
+                Stop
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            class="bg-red-900/80 hover:bg-red-700 text-red-100 rounded px-2.5 py-1 text-xs"
+            onClick={() => setDeleteOpen(true)}
+          >
+            Remove Server
+          </button>
+        </div>
       </div>
 
       <div class="flex gap-1 border-b border-gray-800 mb-4">
@@ -126,6 +176,13 @@ export function ServerDetailPage({ serverId }: { serverId: string }) {
         ))}
       </div>
 
+      {deleteOpen && server && (
+        <DeleteServerModal
+          server={server}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => navigate("/")}
+        />
+      )}
       {tab === "Console" && (
         <ConsoleTab serverId={serverId} running={server.status === "running"} />
       )}

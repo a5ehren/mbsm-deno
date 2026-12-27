@@ -127,28 +127,62 @@ export async function enableWorld(
 
 export async function deleteWorld(
   lifecycle: ServerLifecycleService,
+  docker: DockerClient,
   hub: RealtimeHub,
   serverId: string,
   worldName: string,
-): Promise<void> {
+  opts: { force?: boolean } = {},
+): Promise<{ ok: true; deletedActive: boolean; restarted: boolean }> {
   assertSafeName(worldName);
   const serverDir = await lifecycle.getServerDir(serverId);
-  const activeWorld = await getActiveWorldName(serverDir);
-  if (worldName === activeWorld) {
-    throw new AppError(
-      409,
-      "Cannot delete the active world; switch to another world first",
-      "WORLD_ACTIVE",
-    );
-  }
   const worldAbs = await resolveSafePath(
     serverDir,
     path.posix.join("worlds", worldName),
   );
-  const stat = await Deno.stat(worldAbs).catch(() => null);
-  if (!stat?.isDirectory) {
-    throw new AppError(404, `World not found: ${worldName}`, "NOT_FOUND");
-  }
-  await Deno.remove(worldAbs, { recursive: true });
-  hub.emit({ type: "server:updated", serverId });
+
+  return lifecycle.withServerLock(serverId, async () => {
+    const stat = await Deno.stat(worldAbs).catch(() => null);
+    if (!stat?.isDirectory) {
+      throw new AppError(404, `World not found: ${worldName}`, "NOT_FOUND");
+    }
+    const activeWorld = await getActiveWorldName(serverDir);
+    const isActive = worldName === activeWorld;
+    if (isActive && !opts.force) {
+      throw new AppError(
+        409,
+        "Cannot delete the active world; switch to another world first or pass force=true to delete and reset it",
+        "WORLD_ACTIVE",
+      );
+    }
+
+    let restarted = false;
+    if (isActive) {
+      // force-deleting the active world: stop, delete, restart so a fresh
+      // world is generated cleanly instead of a running server writing into
+      // a half-deleted directory
+      const server = await lifecycle.getServer(serverId);
+      let wasRunning = false;
+      if (server.container_id) {
+        try {
+          const inspect = await docker.inspectContainer(server.container_id);
+          wasRunning = inspect.State?.Running === true;
+        } catch {
+          // container missing — nothing to stop
+        }
+      }
+      if (wasRunning && server.container_id) {
+        await docker.stopContainer(server.container_id);
+      }
+      await Deno.remove(worldAbs, { recursive: true });
+      if (wasRunning && server.container_id) {
+        await docker.startContainer(server.container_id);
+        restarted = true;
+      }
+    } else {
+      await Deno.remove(worldAbs, { recursive: true });
+    }
+
+    hub.emit({ type: "server:updated", serverId });
+    return { ok: true as const, deletedActive: isActive, restarted };
+  });
 }

@@ -3,6 +3,7 @@ import { api, unwrap, useServerEvents } from "../api.ts";
 import { navigate } from "../router.ts";
 import { useToast } from "../components/Layout.tsx";
 import { CreateServerModal } from "../components/CreateServerModal.tsx";
+import { DeleteServerModal } from "../components/DeleteServerModal.tsx";
 
 interface ServerView {
   id: string;
@@ -20,6 +21,7 @@ export function DashboardPage() {
   const [servers, setServers] = useState<ServerView[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ServerView | null>(null);
   const toast = useToast();
 
   const refresh = async () => {
@@ -156,6 +158,13 @@ export function DashboardPage() {
               >
                 Manage
               </button>
+              <button
+                type="button"
+                class="ml-auto text-xs bg-red-900/80 hover:bg-red-700 text-red-100 rounded px-2 py-1"
+                onClick={() => setDeleteTarget(s)}
+              >
+                Remove
+              </button>
             </div>
           </div>
         ))}
@@ -166,6 +175,16 @@ export function DashboardPage() {
           onClose={() => setShowCreate(false)}
           onCreated={() => {
             setShowCreate(false);
+            refresh();
+          }}
+        />
+      )}
+      {deleteTarget && (
+        <DeleteServerModal
+          server={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={() => {
+            setDeleteTarget(null);
             refresh();
           }}
         />

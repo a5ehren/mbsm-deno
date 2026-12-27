@@ -350,6 +350,69 @@ Deno.test("addons + worlds integration", async (t) => {
     assertEquals(gone, null);
   });
 
+  await t.step(
+    "force-delete active world on running server stops, deletes, restarts",
+    async () => {
+      // active world is CustomWorld; server is running from the enable step
+      const stopsBefore =
+        mock.transitions.filter((tr) => tr.action === "stop").length;
+      const startsBefore =
+        mock.transitions.filter((tr) => tr.action === "start").length;
+      const res = await app.request(
+        `/api/servers/${id}/worlds/CustomWorld?force=true`,
+        authed(cookie, { method: "DELETE" }),
+      );
+      assertEquals(res.status, 200);
+      const json = await res.json();
+      assertEquals(json.ok, true);
+      assertEquals(json.deletedActive, true);
+      assertEquals(json.restarted, true);
+      const gone = await Deno.stat(
+        path.join(serverDir, "worlds", "CustomWorld"),
+      ).catch(() => null);
+      assertEquals(gone, null);
+      const stopsAfter =
+        mock.transitions.filter((tr) => tr.action === "stop").length;
+      const startsAfter =
+        mock.transitions.filter((tr) => tr.action === "start").length;
+      assert(stopsAfter > stopsBefore, "container stop recorded");
+      assert(startsAfter > startsBefore, "container start recorded");
+    },
+  );
+
+  await t.step(
+    "force-delete active world on stopped server does not start it",
+    async () => {
+      // make TemplWorld the active world, then stop the server
+      await app.request(
+        `/api/servers/${id}/worlds/TemplWorld/enable`,
+        authed(cookie, { method: "POST" }),
+      );
+      await app.request(
+        `/api/servers/${id}/stop`,
+        authed(cookie, { method: "POST" }),
+      );
+      const startsBefore =
+        mock.transitions.filter((tr) => tr.action === "start").length;
+      const res = await app.request(
+        `/api/servers/${id}/worlds/TemplWorld?force=true`,
+        authed(cookie, { method: "DELETE" }),
+      );
+      assertEquals(res.status, 200);
+      const json = await res.json();
+      assertEquals(json.ok, true);
+      assertEquals(json.deletedActive, true);
+      assertEquals(json.restarted, false);
+      const gone = await Deno.stat(
+        path.join(serverDir, "worlds", "TemplWorld"),
+      ).catch(() => null);
+      assertEquals(gone, null);
+      const startsAfter =
+        mock.transitions.filter((tr) => tr.action === "start").length;
+      assertEquals(startsAfter, startsBefore);
+    },
+  );
+
   await t.step("enable nonexistent world is 404", async () => {
     const res = await app.request(
       `/api/servers/${id}/worlds/NoSuchWorld/enable`,

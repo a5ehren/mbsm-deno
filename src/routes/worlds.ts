@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { z } from "zod";
+import { zValidator } from "@hono/zod-validator";
 import path from "node:path";
 import type { AppConfig } from "../config.ts";
 import type { ServerLifecycleService } from "../docker/lifecycle.ts";
@@ -97,8 +99,20 @@ export function createWorldRoutes(
       );
       return c.json({ item }, 201);
     })
-    .delete("/:id/worlds/:name", async (c) => {
-      await deleteWorld(lifecycle, hub, c.req.param("id"), c.req.param("name"));
-      return c.json({ ok: true });
-    });
+    .delete(
+      "/:id/worlds/:name",
+      zValidator("query", z.object({ force: z.string().optional() })),
+      async (c) => {
+        const force = c.req.query("force") === "true";
+        const result = await deleteWorld(
+          lifecycle,
+          docker,
+          hub,
+          c.req.param("id"),
+          c.req.param("name"),
+          { force },
+        );
+        return c.json(result);
+      },
+    );
 }
