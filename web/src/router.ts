@@ -16,6 +16,7 @@ export function parseRoute(hash: string): Route {
   }
   if (path === "/settings") return { path: "/settings", params: {} };
   if (path === "/users") return { path: "/users", params: {} };
+  if (path === "/library") return { path: "/library", params: {} };
   return { path: "/", params: {} };
 }
 

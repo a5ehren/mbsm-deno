@@ -8,6 +8,7 @@ import { RealtimeHub } from "../../src/realtime/hub.ts";
 import { MockDocker } from "./mock_docker.ts";
 import { PlayerService } from "../../src/bedrock/players.ts";
 import { UserService } from "../../src/bedrock/users.ts";
+import { LibraryService } from "../../src/bedrock/library.ts";
 
 export interface TestDeps {
   app: AppType;
@@ -16,6 +17,7 @@ export interface TestDeps {
   lifecycle: ServerLifecycleService;
   players: PlayerService;
   users: UserService;
+  library: LibraryService;
   hub: RealtimeHub;
   mock: MockDocker;
   config: AppConfig;
@@ -50,6 +52,7 @@ export async function setupTestApp(
   const users = new UserService(db, lifecycle, docker, {
     fetchFn: () => Promise.reject(new Error("no network in tests")),
   });
+  const library = new LibraryService(config, db, lifecycle, docker, hub);
   const staticDir = `${dataDir}/static`;
   await Deno.mkdir(`${staticDir}/assets`, { recursive: true });
   await Deno.writeTextFile(
@@ -66,6 +69,7 @@ export async function setupTestApp(
     players,
     docker,
     users,
+    library,
     staticDir,
   });
 
@@ -77,6 +81,7 @@ export async function setupTestApp(
     lifecycle,
     players,
     users,
+    library,
     hub,
     mock,
     config,

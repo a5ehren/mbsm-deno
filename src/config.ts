@@ -107,7 +107,7 @@ export function loadConfig(
 }
 
 export async function ensureDataDirs(dataDir: string): Promise<void> {
-  for (const sub of ["", ".tmp", "servers", "backups"]) {
+  for (const sub of ["", ".tmp", "servers", "backups", "library"]) {
     await Deno.mkdir(path.join(dataDir, sub), { recursive: true });
   }
 }

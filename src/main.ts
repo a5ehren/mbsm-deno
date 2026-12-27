@@ -9,6 +9,7 @@ import { DockerEventsWatcher } from "./docker/events.ts";
 import { RealtimeHub } from "./realtime/hub.ts";
 import { PlayerService } from "./bedrock/players.ts";
 import { UserService } from "./bedrock/users.ts";
+import { LibraryService } from "./bedrock/library.ts";
 
 const config = loadConfig();
 await ensureDataDirs(config.dataDir);
@@ -22,6 +23,7 @@ const hub = new RealtimeHub();
 const lifecycle = new ServerLifecycleService(config, db, docker, hub);
 const players = new PlayerService(lifecycle, docker, hub);
 const users = new UserService(db, lifecycle, docker);
+const library = new LibraryService(config, db, lifecycle, docker, hub);
 const app = createApp({
   config,
   db,
@@ -31,6 +33,7 @@ const app = createApp({
   players,
   docker,
   users,
+  library,
 });
 
 try {

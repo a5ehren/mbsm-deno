@@ -459,6 +459,14 @@ export function CreateServerModal(
     number | null
   >(null);
   const [applyDefaultAllowlist, setApplyDefaultAllowlist] = useState(false);
+  const [defaultAddonCount, setDefaultAddonCount] = useState<number | null>(
+    null,
+  );
+  const [applyDefaultAddons, setApplyDefaultAddons] = useState(false);
+  const [libraryWorlds, setLibraryWorlds] = useState<
+    { id: string; name: string }[]
+  >([]);
+  const [libraryWorldId, setLibraryWorldId] = useState("");
   const [busy, setBusy] = useState(false);
   const [flyoutOpen, setFlyoutOpen] = useState(false);
   const [tab, setTab] = useState<"container" | "bedrock">("container");
@@ -520,13 +528,40 @@ export function CreateServerModal(
     (async () => {
       try {
         const res = await api.api.users.$get();
-        if (!res.ok) return;
-        const body = (await res.json()) as {
-          users: { defaultAllowlist: boolean }[];
-        };
-        const count = body.users.filter((u) => u.defaultAllowlist).length;
-        setDefaultAllowlistCount(count);
-        if (count > 0) setApplyDefaultAllowlist(true);
+        if (res.ok) {
+          const body = (await res.json()) as {
+            users: { defaultAllowlist: boolean }[];
+          };
+          const count = body.users.filter((u) => u.defaultAllowlist).length;
+          setDefaultAllowlistCount(count);
+          if (count > 0) setApplyDefaultAllowlist(true);
+        }
+      } catch {
+        // ignore — feature degrades gracefully
+      }
+      try {
+        const res = await api.api.library.$get();
+        if (res.ok) {
+          const body = (await res.json()) as {
+            items: {
+              id: string;
+              kind: string;
+              name: string;
+              defaultEnabled: boolean;
+            }[];
+          };
+          const addonCount = body.items.filter(
+            (i) => i.kind === "addon" && i.defaultEnabled,
+          ).length;
+          setDefaultAddonCount(addonCount);
+          if (addonCount > 0) setApplyDefaultAddons(true);
+          setLibraryWorlds(
+            body.items.filter((i) => i.kind === "world").map((i) => ({
+              id: i.id,
+              name: i.name,
+            })),
+          );
+        }
       } catch {
         // ignore — feature degrades gracefully
       }
@@ -719,6 +754,8 @@ export function CreateServerModal(
             transport,
             autoStart,
             applyDefaultAllowlist,
+            applyDefaultAddons,
+            ...(libraryWorldId ? { libraryWorldId } : {}),
             containerConfig: {
               imageTag,
               restartPolicy: restartPolicy as "unless-stopped",
@@ -948,6 +985,63 @@ export function CreateServerModal(
                 >
                   Manage users →
                 </button>
+              </div>
+            )}
+            {defaultAddonCount !== null && defaultAddonCount > 0 && (
+              <label
+                class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer"
+                title="Automatically installs and enables your default library addons in the starting world of this new server."
+              >
+                <input
+                  type="checkbox"
+                  checked={applyDefaultAddons}
+                  onChange={(e) =>
+                    setApplyDefaultAddons(
+                      (e.target as HTMLInputElement).checked,
+                    )}
+                />
+                <FieldLabel
+                  asSpan
+                  label={`Apply default packs (${defaultAddonCount} packs)`}
+                  hint="Automatically installs and enables your default library addons in the starting world of this new server."
+                  defaultHint="true when default packs exist"
+                />
+              </label>
+            )}
+            {defaultAddonCount === 0 && (
+              <div class="text-xs text-gray-500 flex items-center gap-1.5">
+                <input type="checkbox" disabled />
+                <span>Apply default packs (none marked default)</span>
+                <button
+                  type="button"
+                  class="text-emerald-400 hover:underline"
+                  onClick={() => {
+                    onClose();
+                    navigate("/library");
+                  }}
+                >
+                  Manage packs →
+                </button>
+              </div>
+            )}
+            {libraryWorlds.length > 0 && (
+              <div class="flex flex-col gap-1">
+                <FieldLabel
+                  label="Starting World"
+                  hint="Pick a saved library world to install and boot into, instead of generating a fresh world."
+                  defaultHint="Generate fresh world"
+                />
+                <select
+                  class="w-full bg-gray-800 border border-gray-700 rounded px-2.5 py-1.5 text-sm text-gray-100 focus:outline-none focus:border-emerald-600"
+                  value={libraryWorldId}
+                  onChange={(e) =>
+                    setLibraryWorldId((e.target as HTMLSelectElement).value)}
+                >
+                  <option value="">Generate fresh world (default)</option>
+                  {libraryWorlds.map((w) => (
+                    <option key={w.id} value={w.id}>{w.name}</option>
+                  ))}
+                </select>
               </div>
             )}
 

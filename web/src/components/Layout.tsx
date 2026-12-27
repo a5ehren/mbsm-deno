@@ -65,6 +65,13 @@ export function Layout(
           </button>
           <button
             type="button"
+            class={linkCls(route.path === "/library")}
+            onClick={() => navigate("/library")}
+          >
+            Packs & Worlds
+          </button>
+          <button
+            type="button"
             class={linkCls(route.path === "/settings")}
             onClick={() => navigate("/settings")}
           >

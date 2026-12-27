@@ -24,6 +24,8 @@ import {
   createUserRoutes,
 } from "./routes/users.ts";
 import type { UserService } from "./bedrock/users.ts";
+import type { LibraryService } from "./bedrock/library.ts";
+import { createLibraryRoutes } from "./routes/library.ts";
 import type { RealtimeHub } from "./realtime/hub.ts";
 
 export interface AppDeps {
@@ -35,11 +37,21 @@ export interface AppDeps {
   players: PlayerService;
   docker: DockerClient;
   users: UserService;
+  library: LibraryService;
   staticDir?: string;
 }
 
 export function createApp(deps: AppDeps) {
-  const { config, authService, lifecycle, hub, players, docker, users } = deps;
+  const {
+    config,
+    authService,
+    lifecycle,
+    hub,
+    players,
+    docker,
+    users,
+    library,
+  } = deps;
 
   const app = new Hono()
     .get("/api/health", (c) => c.json({ status: "ok", version: "0.1.0" }))
@@ -51,9 +63,13 @@ export function createApp(deps: AppDeps) {
     .route("/api/servers", createFileRoutes(lifecycle, config))
     .route("/api/servers", createBackupRoutes(lifecycle, config, docker, hub))
     .route("/api/servers", createAddonRoutes(lifecycle, config, hub))
-    .route("/api/servers", createWorldRoutes(lifecycle, docker, hub))
+    .route(
+      "/api/servers",
+      createWorldRoutes(lifecycle, docker, hub, config, library),
+    )
     .route("/api/servers", createServerAllowlistRoutes(users))
     .route("/api/users", createUserRoutes(users))
+    .route("/api/library", createLibraryRoutes(library, config))
     .route("/api", createSettingsRoutes(lifecycle))
     .route(
       "/api",

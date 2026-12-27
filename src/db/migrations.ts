@@ -43,6 +43,25 @@ CREATE TABLE login_attempts (
       `ALTER TABLE servers ADD COLUMN container_config_json TEXT NOT NULL DEFAULT '{}';`,
   },
   {
+    version: 4,
+    sql: `
+CREATE TABLE library_items (
+  id              TEXT PRIMARY KEY,
+  kind            TEXT NOT NULL CHECK (kind IN ('addon', 'world')),
+  name            TEXT NOT NULL,
+  description     TEXT NOT NULL DEFAULT '',
+  file_name       TEXT NOT NULL,
+  stored_path     TEXT NOT NULL,
+  size_bytes      INTEGER NOT NULL DEFAULT 0,
+  pack_type       TEXT CHECK (pack_type IN ('BP', 'RP', 'BP+RP') OR pack_type IS NULL),
+  packs_json      TEXT NOT NULL DEFAULT '[]',
+  default_enabled INTEGER NOT NULL DEFAULT 0,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+`,
+  },
+  {
     version: 3,
     sql: `
 CREATE TABLE users (

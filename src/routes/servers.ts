@@ -15,6 +15,9 @@ const createSchema = z.object({
   healthcheck: HealthcheckConfigSchema.optional(),
   autoStart: z.boolean().optional(),
   applyDefaultAllowlist: z.boolean().optional(),
+  applyDefaultAddons: z.boolean().optional(),
+  libraryAddonIds: z.array(z.string().min(1)).max(100).optional(),
+  libraryWorldId: z.string().min(1).optional(),
   containerConfig: ContainerConfigSchema.partial().optional(),
   properties: z.record(
     z.string().min(1).max(128).regex(

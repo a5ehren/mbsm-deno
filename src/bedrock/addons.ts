@@ -659,3 +659,191 @@ export async function installUploadedArchive(
     await Deno.remove(staging, { recursive: true }).catch(() => {});
   }
 }
+
+export interface InspectedPack {
+  type: "BP" | "RP";
+  uuid: string;
+  version: number[];
+  name: string;
+  description: string;
+}
+
+export type InspectResult =
+  | { kind: "world"; name: string; description: "" }
+  | {
+    kind: "addon";
+    name: string;
+    description: string;
+    packType: "BP" | "RP" | "BP+RP";
+    packs: InspectedPack[];
+  };
+
+export async function inspectArchive(
+  tmpDir: string,
+  archivePath: string,
+  originalFileName: string,
+): Promise<InspectResult> {
+  const ext = originalFileName.toLowerCase().match(
+    /\.(mcpack|mcaddon|mcworld|mctemplate|zip)$/,
+  )?.[1];
+  if (!ext) {
+    throw new AppError(
+      400,
+      `Unsupported archive type: ${originalFileName}`,
+      "INVALID_ADDON",
+    );
+  }
+
+  const staging = path.join(tmpDir, `inspect-${crypto.randomUUID()}`);
+  await Deno.mkdir(staging, { recursive: true });
+  try {
+    await unzipSafe(archivePath, staging);
+
+    if (ext === "mcworld" || ext === "mctemplate") {
+      const worldRoot = await findWorldRoot(staging);
+      if (!worldRoot) {
+        throw new AppError(
+          400,
+          "Archive does not contain a valid world",
+          "INVALID_WORLD",
+        );
+      }
+      let name = "";
+      try {
+        name = (await Deno.readTextFile(path.join(worldRoot, "levelname.txt")))
+          .trim();
+      } catch {
+        // no levelname
+      }
+      if (!name) {
+        name = originalFileName.replace(/\.(mcworld|mctemplate)$/i, "");
+      }
+      return { kind: "world", name, description: "" };
+    }
+
+    await extractNestedArchives(staging);
+    const packDirs = await discoverPackDirs(staging);
+    if (packDirs.length === 0) {
+      throw new AppError(
+        400,
+        "Archive contains no packs (no manifest.json found)",
+        "INVALID_ADDON",
+      );
+    }
+
+    const packs: InspectedPack[] = [];
+    for (const packDir of packDirs) {
+      let manifest: PackManifest;
+      try {
+        manifest = parseJsonc<PackManifest>(
+          await Deno.readTextFile(path.join(packDir, "manifest.json")),
+        );
+      } catch {
+        throw new AppError(
+          400,
+          `Invalid manifest.json in ${path.basename(packDir)}`,
+          "INVALID_ADDON",
+        );
+      }
+      if (!manifest?.header?.uuid) {
+        throw new AppError(
+          400,
+          "Manifest missing header.uuid",
+          "INVALID_ADDON",
+        );
+      }
+      packs.push({
+        type: classifyPack(manifest),
+        uuid: manifest.header.uuid,
+        version: manifest.header.version ?? [1, 0, 0],
+        name: manifest.header.name ?? path.basename(packDir),
+        description: manifest.header.description ?? "",
+      });
+    }
+
+    const hasBp = packs.some((p) => p.type === "BP");
+    const hasRp = packs.some((p) => p.type === "RP");
+    const packType = hasBp && hasRp ? "BP+RP" : hasBp ? "BP" : "RP";
+    const first = packs[0];
+    return {
+      kind: "addon",
+      name: first.name,
+      description: first.description,
+      packType,
+      packs,
+    };
+  } finally {
+    await Deno.remove(staging, { recursive: true }).catch(() => {});
+  }
+}
+
+export async function setPacksEnabled(
+  serverDir: string,
+  activeWorld: string,
+  packs: { type: "BP" | "RP"; uuid: string; version: number[] }[],
+  enabled: boolean,
+): Promise<void> {
+  const worldDir = await resolveSafePath(
+    serverDir,
+    path.posix.join("worlds", activeWorld),
+  );
+  await Deno.mkdir(worldDir, { recursive: true });
+
+  for (const pack of packs) {
+    const kind = pack.type === "BP" ? "behavior" : "resource";
+    const filePath = path.join(worldDir, `world_${kind}_packs.json`);
+    const entries = await readWorldPacks(filePath);
+    const idx = entries.findIndex((e) => e.pack_id === pack.uuid);
+    if (enabled && idx === -1) {
+      entries.push({ pack_id: pack.uuid, version: pack.version });
+      await writeWorldPacks(filePath, entries);
+    } else if (!enabled && idx !== -1) {
+      entries.splice(idx, 1);
+      await writeWorldPacks(filePath, entries);
+    }
+  }
+}
+
+export async function removePacksByUuid(
+  serverDir: string,
+  activeWorld: string,
+  packs: { type: "BP" | "RP"; uuid: string }[],
+): Promise<number> {
+  let removed = 0;
+  const wanted = new Map<string, "BP" | "RP">();
+  for (const pack of packs) wanted.set(pack.uuid.toLowerCase(), pack.type);
+
+  const worldDir = await resolveSafePath(
+    serverDir,
+    path.posix.join("worlds", activeWorld),
+  );
+
+  for (const type of ["BP", "RP"] as const) {
+    const packsDir = path.join(
+      serverDir,
+      type === "BP" ? "behavior_packs" : "resource_packs",
+    );
+    const kind = type === "BP" ? "behavior" : "resource";
+    const prunedUuids: string[] = [];
+    for (const existing of await scanPacks(packsDir)) {
+      if (!wanted.has(existing.uuid.toLowerCase())) continue;
+      if (wanted.get(existing.uuid.toLowerCase()) !== type) continue;
+      await Deno.remove(path.join(packsDir, existing.folderName), {
+        recursive: true,
+      }).catch(() => {});
+      prunedUuids.push(existing.uuid);
+      removed++;
+    }
+    if (prunedUuids.length > 0) {
+      const filePath = path.join(worldDir, `world_${kind}_packs.json`);
+      const entries = await readWorldPacks(filePath);
+      const pruneSet = new Set(prunedUuids);
+      const filtered = entries.filter((e) => !pruneSet.has(e.pack_id));
+      if (filtered.length !== entries.length) {
+        await Deno.mkdir(worldDir, { recursive: true });
+        await writeWorldPacks(filePath, filtered);
+      }
+    }
+  }
+  return removed;
+}

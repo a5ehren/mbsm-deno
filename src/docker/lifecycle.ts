@@ -6,6 +6,11 @@ import {
   writeAllowlistFile,
   writePermissionsFile,
 } from "../bedrock/users.ts";
+import {
+  getLibraryItemWithPath,
+  listDefaultLibraryAddons,
+} from "../bedrock/library.ts";
+import { installUploadedArchive, setPacksEnabled } from "../bedrock/addons.ts";
 import { type AppConfig, isValidIpv4 } from "../config.ts";
 import type { AppDatabase } from "../db/client.ts";
 import { DockerApiError, DockerClient } from "./client.ts";
@@ -80,6 +85,9 @@ export interface CreateServerInput {
   containerConfig?: Partial<ContainerConfig>;
   properties?: Record<string, string>;
   applyDefaultAllowlist?: boolean;
+  applyDefaultAddons?: boolean;
+  libraryAddonIds?: string[];
+  libraryWorldId?: string;
 }
 
 function slugify(name: string): string {
@@ -354,12 +362,103 @@ export class ServerLifecycleService {
         if (key === "server-udp-ports" || key === "transport") continue;
         initialProps[key] = value;
       }
+
+      const tmpDir = path.join(this.config.dataDir, ".tmp");
+      await Deno.mkdir(tmpDir, { recursive: true });
+      if (input.libraryWorldId) {
+        const worldItem = getLibraryItemWithPath(
+          this.db,
+          input.libraryWorldId,
+        );
+        if (!worldItem) {
+          throw new AppError(
+            404,
+            `Library item not found: ${input.libraryWorldId}`,
+            "NOT_FOUND",
+          );
+        }
+        if (worldItem.kind !== "world") {
+          throw new AppError(
+            400,
+            "libraryWorldId must reference a library world",
+            "VALIDATION_ERROR",
+          );
+        }
+        const worldAbs = path.join(
+          this.config.dataDir,
+          "library",
+          worldItem.storedPath,
+        );
+        const installed = await installUploadedArchive(
+          this.serverDir(id),
+          tmpDir,
+          worldAbs,
+          worldItem.fileName,
+        );
+        if (installed.kind !== "world") {
+          throw new AppError(
+            400,
+            "Library world archive did not install as a world",
+            "INVALID_WORLD",
+          );
+        }
+        initialProps["level-name"] = installed.worldName;
+      }
+
       const propsContent = updateServerProperties("", initialProps, {
         udpStart: row.udp_start,
         publicIp,
         transport: row.transport,
       });
       await writeServerPropertiesFile(this.propertiesPath(id), propsContent);
+
+      const activeWorld = initialProps["level-name"] || "Bedrock level";
+      const addonsToInstall: {
+        storedPath: string;
+        fileName: string;
+        packs: { type: "BP" | "RP"; uuid: string; version: number[] }[];
+      }[] = [];
+      if (input.libraryAddonIds) {
+        for (const addonId of input.libraryAddonIds) {
+          const item = getLibraryItemWithPath(this.db, addonId);
+          if (!item) {
+            throw new AppError(
+              404,
+              `Library item not found: ${addonId}`,
+              "NOT_FOUND",
+            );
+          }
+          if (item.kind !== "addon") {
+            throw new AppError(
+              400,
+              `Library item ${addonId} is not an addon`,
+              "VALIDATION_ERROR",
+            );
+          }
+          addonsToInstall.push(item);
+        }
+      } else if (input.applyDefaultAddons !== false) {
+        addonsToInstall.push(...listDefaultLibraryAddons(this.db));
+      }
+      for (const addon of addonsToInstall) {
+        const absPath = path.join(
+          this.config.dataDir,
+          "library",
+          addon.storedPath,
+        );
+        await installUploadedArchive(
+          this.serverDir(id),
+          tmpDir,
+          absPath,
+          addon.fileName,
+        );
+        await setPacksEnabled(
+          this.serverDir(id),
+          activeWorld,
+          addon.packs,
+          true,
+        );
+      }
 
       const containerId = await this.createManagedContainer(row);
       this.db.raw.prepare(
