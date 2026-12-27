@@ -87,6 +87,7 @@ const RESERVED_KEYS = new Set([
   "SERVER_NAME",
   "SERVER_UDP_PORTS",
   "TRANSPORT",
+  "SERVER_PUBLIC_IP",
 ]);
 
 // field descriptor for server.properties
@@ -467,6 +468,10 @@ export function CreateServerModal(
     { id: string; name: string }[]
   >([]);
   const [libraryWorldId, setLibraryWorldId] = useState("");
+  const [globalPublicIp, setGlobalPublicIp] = useState("");
+  const [advertisedIp, setAdvertisedIp] = useState("");
+  const [advertisedIpNote, setAdvertisedIpNote] = useState("");
+  const [saveIpAsDefault, setSaveIpAsDefault] = useState(true);
   const [busy, setBusy] = useState(false);
   const [flyoutOpen, setFlyoutOpen] = useState(false);
   const [tab, setTab] = useState<"container" | "bedrock">("container");
@@ -474,6 +479,7 @@ export function CreateServerModal(
   // container tab
   const [imageTag, setImageTag] = useState("latest");
   const [restartPolicy, setRestartPolicy] = useState("unless-stopped");
+  const [nofileLimit, setNofileLimit] = useState("65536");
   const [udpStart, setUdpStart] = useState("");
   const [tz, setTz] = useState("");
   const [uid, setUid] = useState("");
@@ -540,6 +546,28 @@ export function CreateServerModal(
         // ignore — feature degrades gracefully
       }
       try {
+        const sRes = await api.api.settings.$get();
+        if (sRes.ok) {
+          const sBody = (await sRes.json()) as {
+            settings: { public_ip?: string };
+            requestHostIp: string | null;
+          };
+          const globalIp = sBody.settings.public_ip ?? "";
+          setGlobalPublicIp(globalIp);
+          if (globalIp) {
+            setAdvertisedIp(globalIp);
+            setAdvertisedIpNote(
+              "Inherited from global Settings — edit to override for this server",
+            );
+          } else if (sBody.requestHostIp) {
+            setAdvertisedIp(sBody.requestHostIp);
+            setAdvertisedIpNote("Detected from browser URL");
+          }
+        }
+      } catch {
+        // ignore — feature degrades gracefully
+      }
+      try {
         const res = await api.api.library.$get();
         if (res.ok) {
           const body = (await res.json()) as {
@@ -572,6 +600,7 @@ export function CreateServerModal(
     let n = 0;
     if (imageTag !== "latest") n++;
     if (restartPolicy !== "unless-stopped") n++;
+    if (nofileLimit !== "65536") n++;
     if (udpStart) n++;
     for (
       const v of [
@@ -622,6 +651,7 @@ export function CreateServerModal(
   }, [
     imageTag,
     restartPolicy,
+    nofileLimit,
     udpStart,
     tz,
     uid,
@@ -657,6 +687,7 @@ export function CreateServerModal(
   const resetAdvanced = () => {
     setImageTag("latest");
     setRestartPolicy("unless-stopped");
+    setNofileLimit("65536");
     setUdpStart("");
     setTz("");
     setUid("");
@@ -743,6 +774,24 @@ export function CreateServerModal(
       const healthcheckCustomized = hcMode !== "auto" || hcInterval !== "30" ||
         hcTimeout !== "10" || hcRetries !== "3" || hcStartPeriod !== "60";
 
+      const trimmedIp = advertisedIp.trim();
+      if (!globalPublicIp && trimmedIp && saveIpAsDefault) {
+        try {
+          await unwrap(
+            await api.api.settings.$put({
+              json: { public_ip: trimmedIp },
+            }),
+          );
+        } catch (err) {
+          toast(
+            `Could not save default Server IP: ${(err as Error).message}`,
+            "error",
+          );
+          setBusy(false);
+          return;
+        }
+      }
+
       await unwrap(
         await api.api.servers.$post({
           json: {
@@ -759,6 +808,13 @@ export function CreateServerModal(
             containerConfig: {
               imageTag,
               restartPolicy: restartPolicy as "unless-stopped",
+              nofileLimit: Number(nofileLimit) || 0,
+              ...(trimmedIp &&
+                  (!(saveIpAsDefault && !globalPublicIp) ||
+                    globalPublicIp !== "") &&
+                  trimmedIp !== globalPublicIp
+                ? { publicIp: trimmedIp }
+                : {}),
               env,
             },
             properties,
@@ -909,6 +965,43 @@ export function CreateServerModal(
               onChange={setGamePort}
               placeholder="Auto (19132+)"
             />
+            <div class="flex flex-col gap-1">
+              <FieldLabel
+                label="Advertised IP (LAN / Public IPv4)"
+                hint="Sets SERVER_PUBLIC_IP / server-public-ip: the address Bedrock advertises to clients for NetherNet gameplay connections. Use your Docker host's LAN IP (e.g. 192.168.1.10) for LAN play or a public IPv4 for internet play. Empty falls back to the global Settings value."
+                defaultHint="global Settings Server IP"
+              />
+              <input
+                class={inputCls}
+                value={advertisedIp}
+                placeholder="192.168.1.10"
+                title="Advertised LAN/public IPv4 for NetherNet connections"
+                onInput={(e) =>
+                  setAdvertisedIp((e.target as HTMLInputElement).value)}
+              />
+              {advertisedIpNote && advertisedIp && (
+                <div class="text-[10px] text-gray-500">{advertisedIpNote}</div>
+              )}
+              {!advertisedIp && (
+                <div class="text-[10px] text-amber-400">
+                  Empty — LAN clients behind Docker NAT need your Docker host's
+                  LAN IP (e.g. 192.168.1.10) to connect via NetherNet.
+                </div>
+              )}
+              {!globalPublicIp && advertisedIp && (
+                <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer mt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={saveIpAsDefault}
+                    onChange={(e) =>
+                      setSaveIpAsDefault(
+                        (e.target as HTMLInputElement).checked,
+                      )}
+                  />
+                  Save as default Server IP in Settings
+                </label>
+              )}
+            </div>
             <SelectField
               label="Transport Protocol"
               hint="NetherNet is the modern WebRTC-based transport (default in BDS 1.26.50+; TCP signaling + 16 UDP gameplay ports). RakNet is the legacy direct UDP transport."
@@ -1183,6 +1276,14 @@ export function CreateServerModal(
                     placeholder="auto"
                   />
                   <TextField
+                    label="File Descriptor Limit (nofile)"
+                    hint="Docker RLIMIT_NOFILE soft/hard limit. 65536 prevents 'Failed to up file descriptor limit' on non-root servers; 0 inherits the daemon default."
+                    defaultHint="65536"
+                    type="number"
+                    value={nofileLimit}
+                    onChange={setNofileLimit}
+                  />
+                  <TextField
                     label="Timezone (TZ)"
                     hint="Container timezone, e.g. America/New_York."
                     defaultHint="UTC"
@@ -1419,7 +1520,7 @@ export function CreateServerModal(
                   <div class="md:col-span-2 flex flex-col gap-1.5">
                     <FieldLabel
                       label="Additional Environment Variables"
-                      hint="Extra itzg container env vars. Managed keys (EULA, VERSION, SERVER_PORT, SERVER_NAME, SERVER_UDP_PORTS, TRANSPORT) are controlled by the manager and will be rejected."
+                      hint="Extra itzg container env vars. Managed keys (EULA, VERSION, SERVER_PORT, SERVER_NAME, SERVER_UDP_PORTS, TRANSPORT, SERVER_PUBLIC_IP) are controlled by the manager and will be rejected."
                     />
                     {extraEnv.map((row, i) => (
                       <div key={i} class="flex gap-1.5 items-center">

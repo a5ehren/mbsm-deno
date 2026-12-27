@@ -52,11 +52,13 @@ export interface DockerCreateSpec {
   Labels?: Record<string, string>;
   Env?: string[];
   ExposedPorts?: Record<string, Record<string, never>>;
+  OpenStdin?: boolean;
   HostConfig?: {
     PortBindings?: Record<string, { HostPort: string }[]>;
     Memory?: number;
     Binds?: string[];
     RestartPolicy?: { Name: string };
+    Ulimits?: { Name: string; Soft: number; Hard: number }[];
   };
   Healthcheck?: {
     Test: string[];

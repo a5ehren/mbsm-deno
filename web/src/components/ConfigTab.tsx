@@ -10,6 +10,13 @@ interface ServerView {
   memory_mb: number;
   game_port: number;
   transport: string;
+  containerConfig?: {
+    imageTag: string;
+    restartPolicy: string;
+    nofileLimit?: number;
+    publicIp?: string;
+    env: Record<string, string>;
+  };
   [key: string]: unknown;
 }
 
@@ -33,14 +40,33 @@ export function ConfigTab({ serverId, server, onChanged }: {
   const [hcStartPeriod, setHcStartPeriod] = useState("60");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteData, setDeleteData] = useState(false);
+  const [advIp, setAdvIp] = useState(server.containerConfig?.publicIp ?? "");
+  const [nofile, setNofile] = useState(
+    String(server.containerConfig?.nofileLimit ?? 65536),
+  );
+  const [globalIp, setGlobalIp] = useState("");
+  const [requestHostIp, setRequestHostIp] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
       try {
-        const [cfgRes, hcRes] = await Promise.all([
+        const [cfgRes, hcRes, settingsRes] = await Promise.all([
           api.api.servers[":id"].config.$get({ param: { id: serverId } }),
           api.api.servers[":id"].healthcheck.$get({ param: { id: serverId } }),
+          api.api.settings.$get(),
         ]);
+        try {
+          if (settingsRes.ok) {
+            const sBody = (await settingsRes.json()) as {
+              settings: { public_ip?: string };
+              requestHostIp: string | null;
+            };
+            setGlobalIp(sBody.settings.public_ip ?? "");
+            setRequestHostIp(sBody.requestHostIp ?? null);
+          }
+        } catch {
+          // ignore
+        }
         const cfg = await unwrap<{ properties: Record<string, string> }>(
           cfgRes,
         );
@@ -197,6 +223,89 @@ export function ConfigTab({ serverId, server, onChanged }: {
                   }).then((r) => unwrap(r)), "Transport updated")}
             >
               Apply
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h3 class="font-semibold mb-2">Container & Network</h3>
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-col gap-1">
+            <div class={rowCls}>
+              <span
+                class={labelCls}
+                title="Sets SERVER_PUBLIC_IP / server-public-ip for NetherNet — your Docker host's LAN IP for LAN play or public IPv4 for internet play. Empty inherits the global Settings value."
+              >
+                Advertised IP (LAN / Public IPv4)
+              </span>
+              <input
+                class={inputCls}
+                value={advIp}
+                placeholder={globalIp
+                  ? `Inherited: ${globalIp}`
+                  : "Not set (enter LAN/public IP)"}
+                onInput={(e) => setAdvIp((e.target as HTMLInputElement).value)}
+              />
+              <button
+                type="button"
+                class={btnCls}
+                onClick={() =>
+                  run(
+                    () =>
+                      api.api.servers[":id"]["container-config"].$put({
+                        param: { id: serverId },
+                        json: { publicIp: advIp.trim() },
+                      }).then((r) => unwrap(r)),
+                    "Advertised IP updated — container recreated",
+                  )}
+              >
+                Save
+              </button>
+            </div>
+            {requestHostIp && requestHostIp !== advIp &&
+              requestHostIp !== globalIp && (
+              <button
+                type="button"
+                class="self-start ml-40 text-xs bg-gray-700 hover:bg-gray-600 rounded px-2 py-0.5 text-emerald-300"
+                onClick={() => setAdvIp(requestHostIp)}
+              >
+                Use detected host IP ({requestHostIp})
+              </button>
+            )}
+            {!advIp && globalIp && (
+              <span class="ml-40 text-[10px] text-gray-500">
+                Inherited from global Settings: {globalIp}
+              </span>
+            )}
+          </div>
+          <div class={rowCls}>
+            <span
+              class={labelCls}
+              title="Docker RLIMIT_NOFILE soft/hard limit. 65536 prevents 'Failed to up file descriptor limit' on non-root servers; 0 inherits the daemon default."
+            >
+              File Descriptor Limit (nofile)
+            </span>
+            <input
+              class={inputCls}
+              type="number"
+              value={nofile}
+              onInput={(e) => setNofile((e.target as HTMLInputElement).value)}
+            />
+            <button
+              type="button"
+              class={btnCls}
+              onClick={() =>
+                run(
+                  () =>
+                    api.api.servers[":id"]["container-config"].$put({
+                      param: { id: serverId },
+                      json: { nofileLimit: Number(nofile) },
+                    }).then((r) => unwrap(r)),
+                  "nofile limit updated — container recreated",
+                )}
+            >
+              Save
             </button>
           </div>
         </div>

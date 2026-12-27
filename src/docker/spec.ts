@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidIpv4 } from "../config.ts";
 import type { DockerCreateSpec } from "./client.ts";
 import {
   buildDockerHealthcheck,
@@ -17,7 +18,10 @@ export const RESERVED_ENV_KEYS = new Set([
   "SERVER_NAME",
   "SERVER_UDP_PORTS",
   "TRANSPORT",
+  "SERVER_PUBLIC_IP",
 ]);
+
+export const DEFAULT_NOFILE_LIMIT = 65536;
 
 export const ContainerConfigSchema = z.object({
   imageTag: z.string().regex(/^[A-Za-z0-9._-]+$/).max(64).default("latest"),
@@ -33,12 +37,22 @@ export const ContainerConfigSchema = z.object({
       "Environment variable value cannot contain NUL",
     ),
   ).default({}),
+  nofileLimit: z.number().int().refine(
+    (n) => n === 0 || (n >= 1024 && n <= 1048576),
+    "nofileLimit must be 0 (inherit daemon default) or between 1024 and 1048576",
+  ).default(DEFAULT_NOFILE_LIMIT),
+  publicIp: z.string().refine(
+    (v) => v === "" || isValidIpv4(v),
+    "publicIp must be a valid IPv4 address or empty",
+  ).default(""),
 });
 export type ContainerConfig = z.infer<typeof ContainerConfigSchema>;
 export const DEFAULT_CONTAINER_CONFIG: ContainerConfig = {
   imageTag: "latest",
   restartPolicy: "unless-stopped",
   env: {},
+  nofileLimit: DEFAULT_NOFILE_LIMIT,
+  publicIp: "",
 };
 
 export function parseContainerConfig(
@@ -64,6 +78,7 @@ export interface ServerSpecInput {
   transport: "nethernet" | "raknet";
   healthcheck: HealthcheckConfig;
   containerConfig?: ContainerConfig;
+  publicIp?: string;
 }
 
 export function buildContainerSpec(
@@ -87,12 +102,23 @@ export function buildContainerSpec(
 
   const cc = server.containerConfig ?? DEFAULT_CONTAINER_CONFIG;
 
+  const effectivePublicIp = cc.publicIp || server.publicIp || "";
+  const udpEnd = server.udpStart + UDP_PORTS_PER_SERVER - 1;
   const env = [
     "EULA=TRUE",
     `VERSION=${server.version}`,
     `SERVER_PORT=${server.gamePort}`,
     `SERVER_NAME=${server.name}`,
+    `TRANSPORT=${server.transport}`,
   ];
+  if (server.transport === "nethernet") {
+    env.push(
+      `SERVER_UDP_PORTS=${server.udpStart}-${udpEnd}:${server.udpStart}-${udpEnd}`,
+    );
+  }
+  if (effectivePublicIp) {
+    env.push(`SERVER_PUBLIC_IP=${effectivePublicIp}`);
+  }
   for (
     const [key, value] of Object.entries(cc.env).sort(([a], [b]) =>
       a.localeCompare(b)
@@ -111,11 +137,19 @@ export function buildContainerSpec(
     },
     Env: env,
     ExposedPorts: exposedPorts,
+    OpenStdin: true,
     HostConfig: {
       PortBindings: portBindings,
       Memory: server.memoryMb * 1024 * 1024,
       Binds: [`${hostServerPath}:/data`],
       RestartPolicy: { Name: cc.restartPolicy },
+      ...(cc.nofileLimit > 0
+        ? {
+          Ulimits: [
+            { Name: "nofile", Soft: cc.nofileLimit, Hard: cc.nofileLimit },
+          ],
+        }
+        : {}),
     },
     Healthcheck: buildDockerHealthcheck(server.healthcheck),
   };

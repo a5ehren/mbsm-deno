@@ -17,7 +17,9 @@ services:
       # HOST: "0.0.0.0"
       # PORT: "3001"
       # LOGIN_LOCKOUT_MINUTES: "15"
-      # PUBLIC_IP: 203.0.113.10
+      # PUBLIC_IP: advertised as server-public-ip / SERVER_PUBLIC_IP for NetherNet.
+      #   Use your Docker host's LAN IP (e.g. 192.168.1.10) for LAN play, or your
+      #   public IPv4 for internet/WireGuard play.
       # TRUST_PROXY: "false"
       # MAX_UPLOAD_MB: "500"
       # HOST_DATA_DIR: /path/on/host/to/minecraft-data  # needed for correct bind mounts when running containerized

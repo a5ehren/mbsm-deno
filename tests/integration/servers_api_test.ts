@@ -48,9 +48,9 @@ Deno.test("servers API full lifecycle", async (t) => {
       assertEquals(
         props.split("\n").filter((l) => l.startsWith("server-udp-ports="))
           .length,
-        16,
+        1,
       );
-      assert(props.includes("server-udp-ports=20000:20000"));
+      assert(props.includes("server-udp-ports=20000-20015:20000-20015"));
     },
   );
 
@@ -224,7 +224,7 @@ Deno.test("servers API full lifecycle", async (t) => {
         body.content.split("\n").filter((l: string) =>
           l.startsWith("server-udp-ports=")
         ).length,
-        16,
+        1,
       );
     },
   );
@@ -243,8 +243,16 @@ Deno.test("servers API full lifecycle", async (t) => {
   });
 
   await t.step(
-    "settings public_ip propagates to server.properties",
+    "settings public_ip propagates to server.properties and recreated container env",
     async () => {
+      const before = mock.containers.get(containerId);
+      assert(before, "container in mock before settings change");
+      assert(
+        !(before.spec.Env as string[]).some((e) =>
+          e.startsWith("SERVER_PUBLIC_IP=")
+        ),
+      );
+
       const res = await app.request(
         "/api/settings",
         jsonReq(cookie, { public_ip: "203.0.113.9" }, { method: "PUT" }),
@@ -255,9 +263,112 @@ Deno.test("servers API full lifecycle", async (t) => {
       const props = await Deno.readTextFile(
         path.join(dataDir, "servers", serverId, "server.properties"),
       );
-      assert(props.includes("server-udp-ports=203.0.113.9:20000:20000"), props);
+      assert(props.includes("server-public-ip=203.0.113.9"), props);
+      assert(props.includes("server-udp-ports=20000-20015:20000-20015"), props);
+      assert(!props.includes("203.0.113.9:20000"), props);
+
+      // container recreated with SERVER_PUBLIC_IP env, still running
+      const serverRes = await app.request("/api/servers", authed(cookie));
+      const serverBody = await serverRes.json();
+      const newContainerId = serverBody.servers.find(
+        (sv: { id: string }) => sv.id === serverId,
+      ).container_id;
+      assert(
+        newContainerId !== containerId,
+        "container should have been recreated",
+      );
+      const recreated = mock.containers.get(newContainerId);
+      assert(recreated, "recreated container in mock");
+      assert(
+        (recreated.spec.Env as string[]).includes(
+          "SERVER_PUBLIC_IP=203.0.113.9",
+        ),
+      );
+      assertEquals(recreated.running, true);
+      containerId = newContainerId;
     },
   );
+
+  await t.step(
+    "PUT /:id/container-config updates publicIp + nofileLimit and recreates",
+    async () => {
+      const res = await app.request(
+        `/api/servers/${serverId}/container-config`,
+        jsonReq(cookie, { publicIp: "192.168.1.10", nofileLimit: 4096 }, {
+          method: "PUT",
+        }),
+      );
+      assertEquals(res.status, 200);
+      const body = await res.json();
+      assertEquals(body.server.containerConfig.publicIp, "192.168.1.10");
+      assertEquals(body.server.containerConfig.nofileLimit, 4096);
+
+      const container = mock.containers.get(body.server.container_id);
+      assert(container, "recreated container in mock");
+      const env = container.spec.Env as string[];
+      assert(env.includes("SERVER_PUBLIC_IP=192.168.1.10"), env.join("\n"));
+      const hostConfig = container.spec.HostConfig as {
+        Ulimits?: { Name: string; Soft: number; Hard: number }[];
+      };
+      assertEquals(hostConfig.Ulimits, [
+        { Name: "nofile", Soft: 4096, Hard: 4096 },
+      ]);
+      containerId = body.server.container_id;
+
+      // per-server publicIp is authoritative in server.properties too
+      const props = await Deno.readTextFile(
+        path.join(dataDir, "servers", serverId, "server.properties"),
+      );
+      assert(props.includes("server-public-ip=192.168.1.10"), props);
+
+      // nofileLimit 0 omits Ulimits; empty publicIp falls back to global
+      const res2 = await app.request(
+        `/api/servers/${serverId}/container-config`,
+        jsonReq(cookie, { publicIp: "", nofileLimit: 0 }, { method: "PUT" }),
+      );
+      assertEquals(res2.status, 200);
+      const body2 = await res2.json();
+      const container2 = mock.containers.get(body2.server.container_id);
+      assert(container2);
+      assertEquals(
+        (container2.spec.HostConfig as { Ulimits?: unknown }).Ulimits,
+        undefined,
+      );
+      assert(
+        (container2.spec.Env as string[]).includes(
+          "SERVER_PUBLIC_IP=203.0.113.9",
+        ),
+      );
+      containerId = body2.server.container_id;
+
+      // reserved env key rejected
+      const res3 = await app.request(
+        `/api/servers/${serverId}/container-config`,
+        jsonReq(cookie, { env: { SERVER_PUBLIC_IP: "1.2.3.4" } }, {
+          method: "PUT",
+        }),
+      );
+      assertEquals(res3.status, 400);
+      assertEquals((await res3.json()).code, "RESERVED_ENV_KEY");
+    },
+  );
+
+  await t.step("GET /settings returns requestHostIp hint", async () => {
+    const res = await app.request(
+      "/api/settings",
+      authed(cookie, { headers: { host: "192.168.1.50:3001" } }),
+    );
+    assertEquals(res.status, 200);
+    const body = await res.json();
+    assertEquals(body.requestHostIp, "192.168.1.50");
+
+    const local = await app.request(
+      "/api/settings",
+      authed(cookie, { headers: { host: "localhost:3001" } }),
+    );
+    const localBody = await local.json();
+    assertEquals(localBody.requestHostIp, null);
+  });
 
   await t.step("wireguard config endpoint", async () => {
     const res = await app.request("/api/wireguard", authed(cookie));

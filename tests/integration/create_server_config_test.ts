@@ -68,9 +68,10 @@ Deno.test("create server with containerConfig + properties", async (t) => {
       const udpLines = props.split("\n").filter((l) =>
         l.startsWith("server-udp-ports=")
       );
-      assertEquals(udpLines.length, 16);
-      assertEquals(udpLines[0], "server-udp-ports=21000:21000");
-      assertEquals(udpLines[15], "server-udp-ports=21015:21015");
+      assertEquals(udpLines.length, 1);
+      assertEquals(udpLines[0], "server-udp-ports=21000-21015:21000-21015");
+      // server-public-ip line is always written (empty when unset)
+      assert(props.includes("server-public-ip="));
     },
   );
 
@@ -93,6 +94,17 @@ Deno.test("create server with containerConfig + properties", async (t) => {
       assert(env.includes("TZ=America/New_York"));
       assert(env.includes("OPS=user1,user2"));
       assert(env.includes("EULA=TRUE"));
+      assert(env.includes("TRANSPORT=nethernet"));
+      assert(env.includes("SERVER_UDP_PORTS=21000-21015:21000-21015"));
+      assert(!env.some((e) => e.startsWith("SERVER_PUBLIC_IP=")));
+      // stdin kept open for the console, nofile limit applied
+      assertEquals(container.spec.OpenStdin, true);
+      const hc2 = container.spec.HostConfig as {
+        Ulimits?: { Name: string; Soft: number; Hard: number }[];
+      };
+      assertEquals(hc2.Ulimits, [
+        { Name: "nofile", Soft: 65536, Hard: 65536 },
+      ]);
       // healthcheck disabled
       const healthcheck = container.spec.Healthcheck as { Test?: string[] };
       assertEquals(healthcheck.Test, ["NONE"]);

@@ -65,10 +65,17 @@ export function updateServerProperties(
     if (key === "server-udp-ports") {
       if (opts?.udpStart !== undefined) {
         if (udpInsertIndex === -1) udpInsertIndex = output.length;
-        continue; // strip old udp lines
+        continue; // strip old udp lines (legacy 16-line or range format)
       }
       output.push(line);
       continue;
+    }
+    if (key === "server-public-ip" && opts?.publicIp !== undefined) {
+      if (!appliedUpdates.has("server-public-ip")) {
+        output.push(`server-public-ip=${opts.publicIp}`);
+        appliedUpdates.add("server-public-ip");
+      }
+      continue; // drop duplicates — opts.publicIp is authoritative
     }
     if (key === "transport") sawTransport = true;
     if (key in updates) {
@@ -101,21 +108,33 @@ export function updateServerProperties(
     output.push(`transport=${transportValue}`);
   }
 
-  // nethernet udp block
+  // nethernet udp range — BDS 1.26.70+ wants a single port range line and
+  // warns on IP prefixes; the address is advertised via server-public-ip
   if (opts?.udpStart !== undefined) {
-    const prefix = opts.publicIp ? `${opts.publicIp}:` : "";
-    const udpLines: string[] = [];
-    for (let i = 0; i < UDP_PORTS_PER_SERVER; i++) {
-      const p = opts.udpStart + i;
-      udpLines.push(`server-udp-ports=${prefix}${p}:${p}`);
-    }
+    const udpEnd = opts.udpStart + UDP_PORTS_PER_SERVER - 1;
+    const rangeLine =
+      `server-udp-ports=${opts.udpStart}-${udpEnd}:${opts.udpStart}-${udpEnd}`;
     const at = udpInsertIndex >= 0 ? udpInsertIndex : output.length;
-    output.splice(at, 0, ...udpLines);
+    output.splice(at, 0, rangeLine);
+  }
+
+  // append server-public-ip when it never existed in the file — even when
+  // empty, so clearing public_ip actually clears the property
+  if (
+    opts?.publicIp !== undefined && !appliedUpdates.has("server-public-ip")
+  ) {
+    output.push(`server-public-ip=${opts.publicIp}`);
+    appliedUpdates.add("server-public-ip");
   }
 
   // append remaining updates
   for (const [key, value] of Object.entries(updates)) {
-    if (!appliedUpdates.has(key) && key !== "server-udp-ports") {
+    if (key === "server-udp-ports") continue;
+    if (
+      key === "server-public-ip" &&
+      (opts?.publicIp !== undefined || appliedUpdates.has("server-public-ip"))
+    ) continue;
+    if (!appliedUpdates.has(key)) {
       output.push(`${key}=${value}`);
     }
   }

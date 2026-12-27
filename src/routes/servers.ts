@@ -92,6 +92,17 @@ export function createServerRoutes(lifecycle: ServerLifecycleService) {
       async (c) =>
         c.json({ server: await lifecycle.stopServer(c.req.param("id")) }),
     )
+    .put(
+      "/:id/container-config",
+      zValidator("json", ContainerConfigSchema.partial(), validationErrorHook),
+      async (c) => {
+        const server = await lifecycle.updateContainerConfig(
+          c.req.param("id"),
+          c.req.valid("json"),
+        );
+        return c.json({ server });
+      },
+    )
     .post(
       "/:id/restart",
       async (c) =>

@@ -293,7 +293,6 @@ export class ServerLifecycleService {
     const id = await this.ensureUniqueSlug(slugify(input.name));
     return this.withServerLock(id, async () => {
       const live = await this.docker.listContainers(true);
-      const publicIp = this.getSettingValue("public_ip") ?? "";
       const udpBase = Number(this.getSettingValue("udp_range_base") ?? "20000");
 
       const parsedConfig = ContainerConfigSchema.safeParse(
@@ -359,7 +358,10 @@ export class ServerLifecycleService {
       }
       const initialProps: Record<string, string> = {};
       for (const [key, value] of Object.entries(input.properties ?? {})) {
-        if (key === "server-udp-ports" || key === "transport") continue;
+        if (
+          key === "server-udp-ports" || key === "transport" ||
+          key === "server-public-ip"
+        ) continue;
         initialProps[key] = value;
       }
 
@@ -407,7 +409,7 @@ export class ServerLifecycleService {
 
       const propsContent = updateServerProperties("", initialProps, {
         udpStart: row.udp_start,
-        publicIp,
+        publicIp: this.effectivePublicIp(row),
         transport: row.transport,
       });
       await writeServerPropertiesFile(this.propertiesPath(id), propsContent);
@@ -489,6 +491,7 @@ export class ServerLifecycleService {
         transport: row.transport,
         healthcheck: rowToView(row, "missing", "none").healthcheck,
         containerConfig: parseContainerConfig(row.container_config_json),
+        publicIp: this.effectivePublicIp(row),
       },
       hostServerPath,
     );
@@ -506,15 +509,20 @@ export class ServerLifecycleService {
     }
   }
 
+  private effectivePublicIp(row: ServerRow): string {
+    return parseContainerConfig(row.container_config_json).publicIp ||
+      this.getSettingValue("public_ip") ||
+      "";
+  }
+
   private async rewriteProperties(
     row: ServerRow,
     forceTransport = false,
   ): Promise<void> {
     const current = await readServerPropertiesFile(this.propertiesPath(row.id));
-    const publicIp = this.getSettingValue("public_ip") ?? "";
     const updated = updateServerProperties(current, {}, {
       udpStart: row.udp_start,
-      publicIp,
+      publicIp: this.effectivePublicIp(row),
       transport: row.transport,
       forceTransport,
     });
@@ -781,9 +789,13 @@ export class ServerLifecycleService {
         });
         const udpStart = allocateUdpBlock(this.db, live, { basePort: udpBase });
         const now = Date.now();
+        const importedConfig: Record<string, unknown> = {};
+        if (env.SERVER_PUBLIC_IP && isValidIpv4(env.SERVER_PUBLIC_IP)) {
+          importedConfig.publicIp = env.SERVER_PUBLIC_IP;
+        }
         this.db.raw.prepare(
-          `INSERT INTO servers (id, name, container_id, version, memory_mb, game_port, udp_start, transport, healthcheck_json, created_at, updated_at)
-           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO servers (id, name, container_id, version, memory_mb, game_port, udp_start, transport, healthcheck_json, container_config_json, created_at, updated_at)
+           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           displayName,
@@ -793,6 +805,7 @@ export class ServerLifecycleService {
           udpStart,
           "nethernet",
           JSON.stringify(DEFAULT_HEALTHCHECK),
+          JSON.stringify(importedConfig),
           now,
           now,
         );
@@ -889,6 +902,42 @@ export class ServerLifecycleService {
     return row?.value;
   }
 
+  updateContainerConfig(
+    id: string,
+    patch: Partial<ContainerConfig>,
+  ): Promise<ServerView> {
+    return this.withServerLock(id, async () => {
+      const row = this.getRow(id);
+      const existing = parseContainerConfig(row.container_config_json);
+      const merged: Record<string, unknown> = {
+        ...existing,
+        ...patch,
+        env: patch.env !== undefined ? patch.env : existing.env,
+      };
+      const parsed = ContainerConfigSchema.safeParse(merged);
+      if (!parsed.success) {
+        throw new AppError(
+          400,
+          parsed.error.issues.map((i) => i.message).join("; "),
+          "VALIDATION_ERROR",
+        );
+      }
+      for (const key of Object.keys(parsed.data.env)) {
+        if (RESERVED_ENV_KEYS.has(key)) {
+          throw new AppError(
+            400,
+            `Environment variable ${key} is managed by the server manager and cannot be overridden`,
+            "RESERVED_ENV_KEY",
+          );
+        }
+      }
+      this.db.raw.prepare(
+        "UPDATE servers SET container_config_json = ?, updated_at = ? WHERE id = ?",
+      ).run(JSON.stringify(parsed.data), Date.now(), id);
+      return await this.recreateContainerUnlocked(id);
+    });
+  }
+
   async updateSettings(
     patch: Record<string, string>,
   ): Promise<Record<string, string>> {
@@ -933,8 +982,15 @@ export class ServerLifecycleService {
       const rows = this.db.raw.prepare("SELECT * FROM servers")
         .all() as unknown as ServerRow[];
       for (const row of rows) {
-        await this.rewriteProperties(row);
-        this.hub.emit({ type: "server:updated", serverId: row.id });
+        if (parseContainerConfig(row.container_config_json).publicIp === "") {
+          // inherits the global ip — recreate so BOTH server.properties and
+          // the container's SERVER_PUBLIC_IP env var pick up the change
+          // (recreateContainer preserves running/stopped state)
+          await this.recreateContainer(row.id);
+        } else {
+          await this.rewriteProperties(row);
+          this.hub.emit({ type: "server:updated", serverId: row.id });
+        }
       }
     }
     return this.getSettings();

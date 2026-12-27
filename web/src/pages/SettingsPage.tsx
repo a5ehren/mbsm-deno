@@ -18,6 +18,7 @@ export function SettingsPage() {
   const [wgHomeIp, setWgHomeIp] = useState("");
   const [wgPublicIface, setWgPublicIface] = useState("eth0");
   const [wgInterface, setWgInterface] = useState("wg0");
+  const [requestHostIp, setRequestHostIp] = useState<string | null>(null);
   const [wg, setWg] = useState<
     { vps: string; home: string; summary?: string } | null
   >(null);
@@ -29,8 +30,11 @@ export function SettingsPage() {
         api.api.settings.$get(),
         api.api.wireguard.$get(),
       ]);
-      const s = await unwrap<{ settings: Settings }>(sRes);
+      const s = await unwrap<
+        { settings: Settings; requestHostIp: string | null }
+      >(sRes);
       setSettings(s.settings);
+      setRequestHostIp(s.requestHostIp ?? null);
       setPublicIp(s.settings.public_ip ?? "");
       setUdpBase(String(s.settings.udp_range_base ?? ""));
       setWgHomeIp(s.settings.wg_home_ip ?? "");
@@ -96,14 +100,34 @@ export function SettingsPage() {
       <h1 class="text-2xl font-bold">Settings</h1>
 
       <section class="flex flex-col gap-3">
-        <div class="flex items-center gap-2">
-          <span class="w-48 text-sm text-gray-400">Public IPv4</span>
-          <input
-            class={inputCls}
-            value={publicIp}
-            onInput={(e) => setPublicIp((e.target as HTMLInputElement).value)}
-            placeholder="203.0.113.10"
-          />
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-2">
+            <span class="w-48 text-sm text-gray-400">
+              Server IP (LAN or Public IPv4)
+            </span>
+            <input
+              class={inputCls}
+              value={publicIp}
+              onInput={(e) => setPublicIp((e.target as HTMLInputElement).value)}
+              placeholder="192.168.1.10 or 203.0.113.10"
+            />
+          </div>
+          <p class="text-xs text-gray-500 ml-0">
+            Sets <code>server-public-ip</code> / <code>SERVER_PUBLIC_IP</code>
+            {" "}
+            for NetherNet. Use your Docker host's LAN IP (e.g. 192.168.1.10) for
+            LAN play, or a public IPv4 for internet/WireGuard play. Saving
+            updates and recreates servers that inherit this setting.
+          </p>
+          {requestHostIp && requestHostIp !== publicIp && (
+            <button
+              type="button"
+              class="self-start text-xs bg-gray-700 hover:bg-gray-600 rounded px-2 py-1 text-emerald-300"
+              onClick={() => setPublicIp(requestHostIp)}
+            >
+              Use detected host IP ({requestHostIp})
+            </button>
+          )}
         </div>
         <div class="flex items-center gap-2">
           <span class="w-48 text-sm text-gray-400">UDP Range Base</span>
