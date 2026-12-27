@@ -42,6 +42,23 @@ CREATE TABLE login_attempts (
     sql:
       `ALTER TABLE servers ADD COLUMN container_config_json TEXT NOT NULL DEFAULT '{}';`,
   },
+  {
+    version: 3,
+    sql: `
+CREATE TABLE users (
+  id                   TEXT PRIMARY KEY,
+  gamertag             TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  xuid                 TEXT,
+  default_allowlist    INTEGER NOT NULL DEFAULT 1,
+  ignores_player_limit INTEGER NOT NULL DEFAULT 0,
+  default_permission   TEXT NOT NULL DEFAULT 'member'
+                       CHECK (default_permission IN ('visitor', 'member', 'operator')),
+  notes                TEXT NOT NULL DEFAULT '',
+  created_at           INTEGER NOT NULL,
+  updated_at           INTEGER NOT NULL
+);
+`,
+  },
 ];
 
 export const DEFAULT_SETTINGS: Record<string, string> = {

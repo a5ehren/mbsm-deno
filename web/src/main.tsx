@@ -8,6 +8,7 @@ import { Layout } from "./components/Layout.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { ServerDetailPage } from "./pages/ServerDetailPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
+import { UsersPage } from "./pages/UsersPage.tsx";
 
 function App() {
   const [authState, setAuthState] = useState<
@@ -46,6 +47,8 @@ function App() {
         ? <ServerDetailPage serverId={route.params.id} />
         : route.path === "/settings"
         ? <SettingsPage />
+        : route.path === "/users"
+        ? <UsersPage />
         : <DashboardPage />}
     </Layout>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { api, unwrap } from "../api.ts";
+import { navigate } from "../router.ts";
 import { useToast } from "./Layout.tsx";
 import { FieldLabel } from "./FieldTooltip.tsx";
 
@@ -454,6 +455,10 @@ export function CreateServerModal(
     "nethernet",
   );
   const [autoStart, setAutoStart] = useState(true);
+  const [defaultAllowlistCount, setDefaultAllowlistCount] = useState<
+    number | null
+  >(null);
+  const [applyDefaultAllowlist, setApplyDefaultAllowlist] = useState(false);
   const [busy, setBusy] = useState(false);
   const [flyoutOpen, setFlyoutOpen] = useState(false);
   const [tab, setTab] = useState<"container" | "bedrock">("container");
@@ -510,6 +515,23 @@ export function CreateServerModal(
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api.api.users.$get();
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          users: { defaultAllowlist: boolean }[];
+        };
+        const count = body.users.filter((u) => u.defaultAllowlist).length;
+        setDefaultAllowlistCount(count);
+        if (count > 0) setApplyDefaultAllowlist(true);
+      } catch {
+        // ignore — feature degrades gracefully
+      }
+    })();
+  }, []);
 
   const customizedCount = useMemo(() => {
     let n = 0;
@@ -696,6 +718,7 @@ export function CreateServerModal(
             udpStart: udpStart ? Number(udpStart) : undefined,
             transport,
             autoStart,
+            applyDefaultAllowlist,
             containerConfig: {
               imageTag,
               restartPolicy: restartPolicy as "unless-stopped",
@@ -867,6 +890,66 @@ export function CreateServerModal(
               checked={autoStart}
               onChange={setAutoStart}
             />
+            {defaultAllowlistCount !== null && defaultAllowlistCount > 0 && (
+              <>
+                <label
+                  class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer"
+                  title="Pre-populates allowlist.json (and permissions.json for operators/visitors) on the new server from your saved Users directory."
+                >
+                  <input
+                    type="checkbox"
+                    checked={applyDefaultAllowlist}
+                    onChange={(e) =>
+                      setApplyDefaultAllowlist(
+                        (e.target as HTMLInputElement).checked,
+                      )}
+                  />
+                  <FieldLabel
+                    label={`Apply default allow-list (${defaultAllowlistCount} users)`}
+                    hint="Pre-populates allowlist.json (and permissions.json for operators/visitors) on the new server from your saved Users directory."
+                    defaultHint="true when users exist"
+                    asSpan
+                  />
+                </label>
+                {applyDefaultAllowlist && (
+                  <label
+                    class={`flex items-center gap-2 text-xs cursor-pointer ml-5 ${
+                      propChecks["allow-list"]
+                        ? "text-emerald-300"
+                        : "text-yellow-300"
+                    }`}
+                    title="The allowlist only takes effect when allow-list=true is set. Check this to enforce it right away (also editable in the Bedrock options fly-out)."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={propChecks["allow-list"]}
+                      onChange={(e) =>
+                        setPropChecks((p) => ({
+                          ...p,
+                          "allow-list": (e.target as HTMLInputElement).checked,
+                        }))}
+                    />
+                    Enforce allow-list on this server (allow-list=true)
+                  </label>
+                )}
+              </>
+            )}
+            {defaultAllowlistCount === 0 && (
+              <div class="text-xs text-gray-500 flex items-center gap-1.5">
+                <input type="checkbox" disabled />
+                <span>Apply default allow-list (no users saved)</span>
+                <button
+                  type="button"
+                  class="text-emerald-400 hover:underline"
+                  onClick={() => {
+                    onClose();
+                    navigate("/users");
+                  }}
+                >
+                  Manage users →
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

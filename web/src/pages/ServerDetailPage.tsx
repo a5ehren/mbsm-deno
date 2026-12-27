@@ -6,6 +6,7 @@ import { FilesTab } from "../components/FilesTab.tsx";
 import { AddonsWorldsTab } from "../components/AddonsWorldsTab.tsx";
 import { BackupsTab } from "../components/BackupsTab.tsx";
 import { ConfigTab } from "../components/ConfigTab.tsx";
+import { AllowListTab } from "../components/AllowListTab.tsx";
 
 interface ServerView {
   id: string;
@@ -21,6 +22,7 @@ interface ServerView {
 
 const TABS = [
   "Console",
+  "Allow-List",
   "Files",
   "Addons & Worlds",
   "Backups",
@@ -127,6 +129,7 @@ export function ServerDetailPage({ serverId }: { serverId: string }) {
       {tab === "Console" && (
         <ConsoleTab serverId={serverId} running={server.status === "running"} />
       )}
+      {tab === "Allow-List" && <AllowListTab serverId={serverId} />}
       {tab === "Files" && <FilesTab serverId={serverId} />}
       {tab === "Addons & Worlds" && (
         <AddonsWorldsTab serverId={serverId} serverStatus={server.status} />

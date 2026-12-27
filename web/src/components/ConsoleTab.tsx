@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { api, unwrap, useConsoleSocket } from "../api.ts";
+import { api, ApiError, unwrap, useConsoleSocket } from "../api.ts";
 import { useToast } from "./Layout.tsx";
 
 interface Player {
@@ -243,6 +243,34 @@ export function ConsoleTab(
                 onClick={() => playerAction(p.name, "deop")}
               >
                 Deop
+              </button>
+              <button
+                type="button"
+                class="text-[10px] bg-blue-800 hover:bg-blue-700 rounded px-1.5 py-0.5"
+                title="Save player to the global Users directory"
+                onClick={async () => {
+                  try {
+                    await unwrap(
+                      await api.api.users.$post({
+                        json: {
+                          gamertag: p.name,
+                          xuid: p.xuid ?? null,
+                          resolveXuid: !p.xuid,
+                          defaultAllowlist: true,
+                        },
+                      }),
+                    );
+                    toast(`${p.name} saved to Users`);
+                  } catch (err) {
+                    if (err instanceof ApiError && err.status === 409) {
+                      toast(`${p.name} is already in Users`, "error");
+                    } else {
+                      toast((err as Error).message, "error");
+                    }
+                  }
+                }}
+              >
+                + Users
               </button>
             </div>
           </div>

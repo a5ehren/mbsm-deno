@@ -178,7 +178,7 @@ Deno.test("migration v2: fresh + upgrade from v1", async (t) => {
     const version =
       (db.raw.prepare("SELECT MAX(version) AS v FROM schema_migrations")
         .get() as { v: number }).v;
-    assertEquals(version, 2);
+    assert(version >= 2);
     db.close();
   });
 
@@ -222,7 +222,7 @@ Deno.test("migration v2: fresh + upgrade from v1", async (t) => {
       const version =
         (db.raw.prepare("SELECT MAX(version) AS v FROM schema_migrations")
           .get() as { v: number }).v;
-      assertEquals(version, 2);
+      assert(version >= 2);
       db.close();
     } finally {
       await Deno.remove(tmpFile).catch(() => {});

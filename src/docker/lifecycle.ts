@@ -1,5 +1,11 @@
 import path from "node:path";
 import { AppError } from "../errors.ts";
+import {
+  listDefaultAllowlistEntries,
+  listDefaultPermissionEntries,
+  writeAllowlistFile,
+  writePermissionsFile,
+} from "../bedrock/users.ts";
 import { type AppConfig, isValidIpv4 } from "../config.ts";
 import type { AppDatabase } from "../db/client.ts";
 import { DockerApiError, DockerClient } from "./client.ts";
@@ -73,6 +79,7 @@ export interface CreateServerInput {
   autoStart?: boolean;
   containerConfig?: Partial<ContainerConfig>;
   properties?: Record<string, string>;
+  applyDefaultAllowlist?: boolean;
 }
 
 function slugify(name: string): string {
@@ -332,6 +339,16 @@ export class ServerLifecycleService {
       });
 
       await Deno.mkdir(this.serverDir(id), { recursive: true });
+      if (input.applyDefaultAllowlist !== false) {
+        const defaultAllowlist = listDefaultAllowlistEntries(this.db);
+        if (defaultAllowlist.length > 0) {
+          await writeAllowlistFile(this.serverDir(id), defaultAllowlist);
+        }
+        const defaultPerms = listDefaultPermissionEntries(this.db);
+        if (defaultPerms.length > 0) {
+          await writePermissionsFile(this.serverDir(id), defaultPerms);
+        }
+      }
       const initialProps: Record<string, string> = {};
       for (const [key, value] of Object.entries(input.properties ?? {})) {
         if (key === "server-udp-ports" || key === "transport") continue;

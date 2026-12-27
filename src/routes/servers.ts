@@ -14,6 +14,7 @@ const createSchema = z.object({
   transport: z.enum(["nethernet", "raknet"]).optional(),
   healthcheck: HealthcheckConfigSchema.optional(),
   autoStart: z.boolean().optional(),
+  applyDefaultAllowlist: z.boolean().optional(),
   containerConfig: ContainerConfigSchema.partial().optional(),
   properties: z.record(
     z.string().min(1).max(128).regex(

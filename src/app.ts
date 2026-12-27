@@ -19,6 +19,11 @@ import { createFileRoutes } from "./routes/files.ts";
 import { createBackupRoutes } from "./routes/backups.ts";
 import { createAddonRoutes } from "./routes/addons.ts";
 import { createWorldRoutes } from "./routes/worlds.ts";
+import {
+  createServerAllowlistRoutes,
+  createUserRoutes,
+} from "./routes/users.ts";
+import type { UserService } from "./bedrock/users.ts";
 import type { RealtimeHub } from "./realtime/hub.ts";
 
 export interface AppDeps {
@@ -29,11 +34,12 @@ export interface AppDeps {
   hub: RealtimeHub;
   players: PlayerService;
   docker: DockerClient;
+  users: UserService;
   staticDir?: string;
 }
 
 export function createApp(deps: AppDeps) {
-  const { config, authService, lifecycle, hub, players, docker } = deps;
+  const { config, authService, lifecycle, hub, players, docker, users } = deps;
 
   const app = new Hono()
     .get("/api/health", (c) => c.json({ status: "ok", version: "0.1.0" }))
@@ -46,6 +52,8 @@ export function createApp(deps: AppDeps) {
     .route("/api/servers", createBackupRoutes(lifecycle, config, docker, hub))
     .route("/api/servers", createAddonRoutes(lifecycle, config, hub))
     .route("/api/servers", createWorldRoutes(lifecycle, docker, hub))
+    .route("/api/servers", createServerAllowlistRoutes(users))
+    .route("/api/users", createUserRoutes(users))
     .route("/api", createSettingsRoutes(lifecycle))
     .route(
       "/api",
