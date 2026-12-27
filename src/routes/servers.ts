@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { HealthcheckConfigSchema } from "../bedrock/healthcheck.ts";
+import { ContainerConfigSchema } from "../docker/spec.ts";
 import type { ServerLifecycleService } from "../docker/lifecycle.ts";
 
 const createSchema = z.object({
@@ -13,6 +14,17 @@ const createSchema = z.object({
   transport: z.enum(["nethernet", "raknet"]).optional(),
   healthcheck: HealthcheckConfigSchema.optional(),
   autoStart: z.boolean().optional(),
+  containerConfig: ContainerConfigSchema.partial().optional(),
+  properties: z.record(
+    z.string().min(1).max(128).regex(
+      /^[a-z0-9._-]+$/,
+      "Invalid server.properties key",
+    ),
+    z.string().max(1024).refine(
+      (v) => !/[\r\n\0]/.test(v),
+      "Property value cannot contain newlines",
+    ),
+  ).optional(),
 });
 
 const importSchema = z.object({

@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api, unwrap, useServerEvents } from "../api.ts";
 import { navigate } from "../router.ts";
 import { useToast } from "../components/Layout.tsx";
+import { CreateServerModal } from "../components/CreateServerModal.tsx";
 
 interface ServerView {
   id: string;
@@ -161,7 +162,7 @@ export function DashboardPage() {
       </div>
 
       {showCreate && (
-        <CreateModal
+        <CreateServerModal
           onClose={() => setShowCreate(false)}
           onCreated={() => {
             setShowCreate(false);
@@ -202,115 +203,6 @@ function Modal(
         {children}
       </div>
     </div>
-  );
-}
-
-function CreateModal(
-  { onClose, onCreated }: { onClose: () => void; onCreated: () => void },
-) {
-  const [name, setName] = useState("");
-  const [version, setVersion] = useState("LATEST");
-  const [memory, setMemory] = useState("2048");
-  const [gamePort, setGamePort] = useState("");
-  const [transport, setTransport] = useState<"nethernet" | "raknet">(
-    "nethernet",
-  );
-  const [autoStart, setAutoStart] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
-
-  const submit = async () => {
-    setBusy(true);
-    try {
-      await unwrap(
-        await api.api.servers.$post({
-          json: {
-            name,
-            version: version.trim() || undefined,
-            memoryMb: Number(memory) || undefined,
-            gamePort: gamePort.trim() ? Number(gamePort) : undefined,
-            transport,
-            autoStart,
-          },
-        }),
-      );
-      toast("Server created");
-      onCreated();
-    } catch (err) {
-      toast((err as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title="Create Server" onClose={onClose}>
-      <div class="flex flex-col gap-3">
-        <input
-          class="bg-gray-800 border border-gray-700 rounded px-3 py-2"
-          placeholder="Server name"
-          value={name}
-          onInput={(e) => setName((e.target as HTMLInputElement).value)}
-        />
-        <input
-          class="bg-gray-800 border border-gray-700 rounded px-3 py-2"
-          placeholder="Version (LATEST, PREVIEW, or pinned)"
-          value={version}
-          onInput={(e) => setVersion((e.target as HTMLInputElement).value)}
-        />
-        <div class="grid grid-cols-2 gap-2">
-          <input
-            class="bg-gray-800 border border-gray-700 rounded px-3 py-2"
-            placeholder="Memory (MB)"
-            value={memory}
-            onInput={(e) => setMemory((e.target as HTMLInputElement).value)}
-          />
-          <input
-            class="bg-gray-800 border border-gray-700 rounded px-3 py-2"
-            placeholder="Game Port (auto)"
-            value={gamePort}
-            onInput={(e) => setGamePort((e.target as HTMLInputElement).value)}
-          />
-        </div>
-        <select
-          class="bg-gray-800 border border-gray-700 rounded px-3 py-2"
-          value={transport}
-          onChange={(e) =>
-            setTransport(
-              (e.target as HTMLSelectElement).value as "nethernet" | "raknet",
-            )}
-        >
-          <option value="nethernet">NetherNet</option>
-          <option value="raknet">RakNet</option>
-        </select>
-        <label class="flex items-center gap-2 text-sm text-gray-300">
-          <input
-            type="checkbox"
-            checked={autoStart}
-            onChange={(e) =>
-              setAutoStart((e.target as HTMLInputElement).checked)}
-          />
-          Start server immediately
-        </label>
-        <div class="flex gap-2 justify-end">
-          <button
-            type="button"
-            class="text-gray-400 px-3 py-1.5"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            class="bg-emerald-600 hover:bg-emerald-500 rounded px-3 py-1.5 disabled:bg-gray-700"
-            disabled={!name || busy}
-            onClick={submit}
-          >
-            Create
-          </button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

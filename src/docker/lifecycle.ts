@@ -3,7 +3,15 @@ import { AppError } from "../errors.ts";
 import { type AppConfig, isValidIpv4 } from "../config.ts";
 import type { AppDatabase } from "../db/client.ts";
 import { DockerApiError, DockerClient } from "./client.ts";
-import { BDS_IMAGE, buildContainerSpec, SERVER_ID_LABEL } from "./spec.ts";
+import {
+  BDS_IMAGE,
+  buildContainerSpec,
+  type ContainerConfig,
+  ContainerConfigSchema,
+  parseContainerConfig,
+  RESERVED_ENV_KEYS,
+  SERVER_ID_LABEL,
+} from "./spec.ts";
 import {
   DEFAULT_HEALTHCHECK,
   type HealthcheckConfig,
@@ -32,6 +40,7 @@ export interface ServerRow {
   udp_start: number;
   transport: "nethernet" | "raknet";
   healthcheck_json: string;
+  container_config_json: string;
   created_at: number;
   updated_at: number;
 }
@@ -45,8 +54,10 @@ export type ServerStatus =
   | "missing";
 export type ServerHealth = "healthy" | "unhealthy" | "starting" | "none";
 
-export interface ServerView extends Omit<ServerRow, "healthcheck_json"> {
+export interface ServerView
+  extends Omit<ServerRow, "healthcheck_json" | "container_config_json"> {
   healthcheck: HealthcheckConfig;
+  containerConfig: ContainerConfig;
   status: ServerStatus;
   health: ServerHealth;
 }
@@ -60,6 +71,8 @@ export interface CreateServerInput {
   transport?: "nethernet" | "raknet";
   healthcheck?: HealthcheckConfig;
   autoStart?: boolean;
+  containerConfig?: Partial<ContainerConfig>;
+  properties?: Record<string, string>;
 }
 
 function slugify(name: string): string {
@@ -75,14 +88,20 @@ function rowToView(
   status: ServerStatus,
   health: ServerHealth,
 ): ServerView {
-  const { healthcheck_json, ...rest } = row;
+  const { healthcheck_json, container_config_json, ...rest } = row;
   let healthcheck: HealthcheckConfig;
   try {
     healthcheck = JSON.parse(healthcheck_json) as HealthcheckConfig;
   } catch {
     healthcheck = DEFAULT_HEALTHCHECK;
   }
-  return { ...rest, healthcheck, status, health };
+  return {
+    ...rest,
+    healthcheck,
+    containerConfig: parseContainerConfig(container_config_json),
+    status,
+    health,
+  };
 }
 
 async function copyDirRecursive(src: string, dest: string): Promise<void> {
@@ -262,6 +281,27 @@ export class ServerLifecycleService {
       const publicIp = this.getSettingValue("public_ip") ?? "";
       const udpBase = Number(this.getSettingValue("udp_range_base") ?? "20000");
 
+      const parsedConfig = ContainerConfigSchema.safeParse(
+        input.containerConfig ?? {},
+      );
+      if (!parsedConfig.success) {
+        throw new AppError(
+          400,
+          parsedConfig.error.issues.map((i) => i.message).join("; "),
+          "VALIDATION_ERROR",
+        );
+      }
+      const containerConfig = parsedConfig.data;
+      for (const key of Object.keys(containerConfig.env)) {
+        if (RESERVED_ENV_KEYS.has(key)) {
+          throw new AppError(
+            400,
+            `Environment variable ${key} is managed by the server manager and cannot be overridden`,
+            "RESERVED_ENV_KEY",
+          );
+        }
+      }
+
       const row = this.db.transaction(() => {
         const gamePort = allocateGamePort(this.db, live, {
           requestedPort: input.gamePort,
@@ -273,8 +313,8 @@ export class ServerLifecycleService {
         const now = Date.now();
         const healthcheck = input.healthcheck ?? DEFAULT_HEALTHCHECK;
         this.db.raw.prepare(
-          `INSERT INTO servers (id, name, container_id, version, memory_mb, game_port, udp_start, transport, healthcheck_json, created_at, updated_at)
-           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO servers (id, name, container_id, version, memory_mb, game_port, udp_start, transport, healthcheck_json, container_config_json, created_at, updated_at)
+           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           input.name,
@@ -284,6 +324,7 @@ export class ServerLifecycleService {
           udpStart,
           input.transport ?? "nethernet",
           JSON.stringify(healthcheck),
+          JSON.stringify(containerConfig),
           now,
           now,
         );
@@ -291,7 +332,12 @@ export class ServerLifecycleService {
       });
 
       await Deno.mkdir(this.serverDir(id), { recursive: true });
-      const propsContent = updateServerProperties("", {}, {
+      const initialProps: Record<string, string> = {};
+      for (const [key, value] of Object.entries(input.properties ?? {})) {
+        if (key === "server-udp-ports" || key === "transport") continue;
+        initialProps[key] = value;
+      }
+      const propsContent = updateServerProperties("", initialProps, {
         udpStart: row.udp_start,
         publicIp,
         transport: row.transport,
@@ -326,6 +372,7 @@ export class ServerLifecycleService {
         udpStart: row.udp_start,
         transport: row.transport,
         healthcheck: rowToView(row, "missing", "none").healthcheck,
+        containerConfig: parseContainerConfig(row.container_config_json),
       },
       hostServerPath,
     );
@@ -334,10 +381,8 @@ export class ServerLifecycleService {
       return created.Id;
     } catch (err) {
       if (err instanceof DockerApiError && err.statusCode === 404) {
-        const tag = row.version === "LATEST"
-          ? "latest"
-          : row.version.toLowerCase();
-        await this.docker.pullImage(BDS_IMAGE, tag);
+        const containerConfig = parseContainerConfig(row.container_config_json);
+        await this.docker.pullImage(BDS_IMAGE, containerConfig.imageTag);
         const created = await this.docker.createContainer(row.name, spec);
         return created.Id;
       }

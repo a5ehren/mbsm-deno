@@ -37,6 +37,11 @@ CREATE TABLE login_attempts (
 );
 `,
   },
+  {
+    version: 2,
+    sql:
+      `ALTER TABLE servers ADD COLUMN container_config_json TEXT NOT NULL DEFAULT '{}';`,
+  },
 ];
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
