@@ -450,7 +450,7 @@ export function CreateServerModal(
   // main fields
   const [name, setName] = useState("");
   const [version, setVersion] = useState("LATEST");
-  const [memory, setMemory] = useState("2048");
+  const [memory, setMemory] = useState("4096");
   const [gamePort, setGamePort] = useState("");
   const [transport, setTransport] = useState<"nethernet" | "raknet">(
     "nethernet",
@@ -951,7 +951,7 @@ export function CreateServerModal(
             <TextField
               label="Memory Limit (MB)"
               hint="Container memory limit in megabytes."
-              defaultHint="2048 MB"
+              defaultHint="4096 MB"
               type="number"
               value={memory}
               onChange={setMemory}

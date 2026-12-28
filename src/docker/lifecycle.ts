@@ -333,7 +333,7 @@ export class ServerLifecycleService {
           id,
           input.name,
           input.version ?? "LATEST",
-          input.memoryMb ?? 2048,
+          input.memoryMb ?? 4096,
           gamePort,
           udpStart,
           input.transport ?? "nethernet",
@@ -760,7 +760,7 @@ export class ServerLifecycleService {
     const memoryBytes = inspect.HostConfig?.Memory ?? 0;
     const memoryMb = memoryBytes > 0
       ? Math.round(memoryBytes / (1024 * 1024))
-      : 2048;
+      : 4096;
     const displayName = opts.name ?? inspect.Name.replace(/^\//, "") ??
       "imported";
 

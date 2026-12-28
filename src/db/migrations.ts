@@ -12,7 +12,7 @@ CREATE TABLE servers (
   name             TEXT NOT NULL UNIQUE,
   container_id     TEXT,
   version          TEXT NOT NULL DEFAULT 'LATEST',
-  memory_mb        INTEGER NOT NULL DEFAULT 2048,
+  memory_mb        INTEGER NOT NULL DEFAULT 4096,
   game_port        INTEGER NOT NULL UNIQUE,
   udp_start        INTEGER NOT NULL UNIQUE,
   transport        TEXT NOT NULL DEFAULT 'nethernet' CHECK (transport IN ('nethernet', 'raknet')),

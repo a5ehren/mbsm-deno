@@ -194,7 +194,7 @@ CREATE TABLE servers (
   name             TEXT NOT NULL UNIQUE,      -- Display & container name
   container_id     TEXT,                      -- Last known Docker container ID
   version          TEXT NOT NULL DEFAULT 'LATEST',
-  memory_mb        INTEGER NOT NULL DEFAULT 2048,
+  memory_mb        INTEGER NOT NULL DEFAULT 4096,
   game_port        INTEGER NOT NULL UNIQUE,   -- TCP + UDP (e.g. 19132)
   udp_start        INTEGER NOT NULL UNIQUE,   -- Start of 16-port NetherNet UDP block (e.g. 20000)
   transport        TEXT NOT NULL DEFAULT 'nethernet' CHECK (transport IN ('nethernet', 'raknet')),
